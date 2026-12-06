@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import ManagedBadge from '@/components/ManagedBadge.vue';
 import { managedTitle } from '@/lib/managed';
 import { useRbacGroups } from '../rbac/queries';
+import { groupsOfClient } from './lib/clients';
 import { useClients } from './queries';
 
 const route = useRoute();
@@ -14,9 +15,7 @@ const nameParam = computed(() => String(route.params.name ?? ''));
 const client = computed(() =>
     clients.data.value?.find((item) => item.username === nameParam.value),
 );
-const clientGroups = computed(() =>
-    groups.data.value?.filter((group) => group.clients.includes(nameParam.value)) ?? [],
-);
+const clientGroups = computed(() => groupsOfClient(groups.data.value, nameParam.value));
 const notFound = computed(() =>
     !clients.error.value && !clients.isPending.value && Boolean(clients.data.value) && !client.value,
 );

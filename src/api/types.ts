@@ -65,11 +65,11 @@ export interface Client {
 }
 
 /// PUT /auth/clients/{name} body — the ClientConfig shape. The username lives in the
-/// path, not the body.
+/// path, not the body. Group membership is not part of it: it is edited on the group
+/// (PUT /rbac/groups/{name}).
 export interface CreateClientRequest {
     mechanism: string;
     password: string;
-    groups: string[];
 }
 
 /// PATCH /auth/clients/{name} body — a partial credential update. Omitted fields keep
@@ -77,7 +77,6 @@ export interface CreateClientRequest {
 export interface ClientConfigPatch {
     mechanism?: string;
     password?: string;
-    groups?: string[];
 }
 
 export interface SchemaField {

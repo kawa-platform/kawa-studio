@@ -1,12 +1,9 @@
 <script setup lang="ts">
-import {computed, ref} from 'vue';
+import {ref} from 'vue';
 import {useRouter} from 'vue-router';
 import {ApiError} from '@/api/error';
 import {validateCreateUser} from './lib/clients';
 import {useCreateClient} from "@/pages/clients/queries";
-import {useRbacGroups} from '@/pages/rbac/queries';
-import SuggestionInput from '@/pages/rbac/components/SuggestionInput.vue';
-import {groupChoices} from './lib/clients';
 
 const router = useRouter();
 
@@ -15,14 +12,10 @@ const MECHANISMS = ['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'];
 const username = ref('');
 const mechanism = ref('PLAIN');
 const password = ref('');
-const selectedGroups = ref<string[]>([]);
 const errors = ref<Record<string, string>>({});
 const serverError = ref<string | null>(null);
 const pending = ref(false);
 const createClient = useCreateClient();
-const groups = useRbacGroups();
-/// Managed groups are left out: joining one changes its membership, which only its owner may do.
-const groupSuggestions = computed(() => groupChoices(groups.data.value ?? []).suggestions);
 
 const submit = async (): Promise<void> => {
   serverError.value = null;
@@ -37,7 +30,6 @@ const submit = async (): Promise<void> => {
           req: {
             mechanism: mechanism.value,
             password: password.value,
-            groups: selectedGroups.value,
           },
         })
     void router.push('/clients');
@@ -101,25 +93,8 @@ const submit = async (): Promise<void> => {
       </div>
     </section>
 
-    <section>
-      <h2>3 · Groups</h2>
-      <p class="hint section-hint">Choose the RBAC groups this client should belong to. Group roles grant the client its
-        effective access.</p>
-      <p v-if="groups.isPending.value" class="hint">Loading groups…</p>
-      <p v-else-if="groups.error.value" class="field-error">Could not load groups: {{ groups.error.value.message }}</p>
-      <SuggestionInput
-          v-else-if="groups.data.value?.length"
-          v-model="selectedGroups"
-          :suggestions="groupSuggestions"
-          placeholder="Add a group — e.g. producers"
-          :allow-new="false"
-      />
-      <p v-else class="hint">No groups have been configured yet.</p>
-    </section>
-
     <div class="actions">
-      <button class="btn btn-primary" :disabled="pending || groups.isPending.value || !!groups.error.value"
-              @click="submit">
+      <button class="btn btn-primary" :disabled="pending" @click="submit">
         <i class="ph-duotone ph-user-plus"/>
         {{ pending ? 'Creating…' : 'Create client' }}
       </button>
@@ -129,9 +104,3 @@ const submit = async (): Promise<void> => {
     <p v-if="serverError" class="error">{{ serverError }}</p>
   </div>
 </template>
-
-<style scoped>
-.section-hint {
-  margin: -4px 0 13px;
-}
-</style>

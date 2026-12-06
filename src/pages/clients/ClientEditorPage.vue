@@ -4,10 +4,9 @@ import { useRoute, useRouter } from 'vue-router';
 import AppToast from '@/components/AppToast.vue';
 import { managedTitle } from '@/lib/managed';
 import RbacBanner from '@/pages/rbac/components/RbacBanner.vue';
-import { groupChoices } from './lib/clients';
+import { useRbacGroups } from '@/pages/rbac/queries';
+import { groupsOfClient } from './lib/clients';
 import { usePatchClient, useClients } from './queries';
-import {useRbacGroups} from '@/pages/rbac/queries';
-import SuggestionInput from '@/pages/rbac/components/SuggestionInput.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -19,9 +18,9 @@ const nameParam = computed(() => String(route.params.name ?? ''));
 const clients = useClients();
 const patchClient = usePatchClient();
 const groups = useRbacGroups();
-const choices = computed(() => groupChoices(groups.data.value ?? []));
+const clientGroups = computed(() => groupsOfClient(groups.data.value, nameParam.value));
 
-const draft = ref({ mechanism: 'PLAIN', groups: [] as string[] });
+const draft = ref({ mechanism: 'PLAIN' });
 const errors = ref<Record<string, string>>({});
 const toast = ref<{ ok: boolean; text: string } | null>(null);
 const toastOpen = computed({
@@ -40,16 +39,9 @@ const notFound = computed(() =>
 /// The draft fills in once the client list arrives; a missing client after load leaves the
 /// draft untouched — the not-found view takes over.
 watch(
-    [clients.isPending, existing, () => groups.data.value] as const,
+    [clients.isPending, existing] as const,
     ([pending, edit]) => {
-        if (!pending && edit) {
-            draft.value = {
-                mechanism: edit.mechanism,
-                groups: groups.data.value
-                    ?.filter((group) => group.clients.includes(edit.username))
-                    .map((group) => group.name) ?? [],
-            };
-        }
+        if (!pending && edit) draft.value = { mechanism: edit.mechanism };
     },
     { immediate: true },
 );
@@ -59,7 +51,7 @@ const save = async (): Promise<void> => {
     try {
         await patchClient.mutateAsync({
             username: nameParam.value,
-            body: {mechanism: draft.value.mechanism, groups: draft.value.groups},
+            body: {mechanism: draft.value.mechanism},
         });
         toast.value = { ok: true, text: `Mechanism for "${nameParam.value}" updated — the gateway applies it shortly.` };
         await router.push('/clients');
@@ -115,31 +107,24 @@ const save = async (): Promise<void> => {
 
             <section>
                 <h2>3 · Groups</h2>
-                <div class="field">
-                    <label>Groups</label>
-                    <p class="hint">Choose the RBAC groups this client should belong to. Saving replaces its current group memberships.</p>
-                    <p v-if="groups.isPending.value" class="hint">Loading groups…</p>
-                    <p v-else-if="groups.error.value" class="field-error">Could not load groups: {{ groups.error.value.message }}</p>
-                    <SuggestionInput
-                        v-else-if="groups.data.value?.length"
-                        v-model="draft.groups"
-                        :suggestions="choices.suggestions"
-                        :locked="choices.locked"
-                        placeholder="Add a group — e.g. producers"
-                        :allow-new="false"
-                    />
-                    <p v-if="Object.keys(choices.locked).length" class="hint">
-                        Groups managed by Kubernetes are locked: their membership changes only through their owner.
-                    </p>
-                    <p v-else class="hint">No groups have been configured yet.</p>
-                </div>
+                <p class="hint">Membership is managed on the group pages. Open a group to add or remove this client.</p>
+                <p v-if="groups.isPending.value" class="hint">Loading groups…</p>
+                <p v-else-if="groups.error.value" class="field-error">Could not load groups: {{ groups.error.value.message }}</p>
+                <ul v-else-if="clientGroups.length" class="items">
+                    <li v-for="group in clientGroups" :key="group.name">
+                        <RouterLink class="item mono" :to="{ name: 'rbac-group-edit', params: { name: group.name } }">
+                            <i class="ph-duotone ph-users" />{{ group.name }}
+                        </RouterLink>
+                    </li>
+                </ul>
+                <p v-else class="hint">This client does not belong to any groups.</p>
             </section>
 
             <div class="actions">
                 <button
                     type="submit"
                     class="btn btn-primary"
-                    :disabled="!!managedBy || patchClient.isPending.value || groups.isPending.value || !!groups.error.value"
+                    :disabled="!!managedBy || patchClient.isPending.value"
                     :title="managedTitle(managedBy)"
                 >
                     <i class="ph-duotone ph-check" />Save changes

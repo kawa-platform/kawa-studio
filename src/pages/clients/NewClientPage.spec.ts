@@ -42,27 +42,29 @@ describe('NewClientPage', () => {
         mocks.push.mockReset();
     });
 
-    it('submits all selected groups when creating a client', async () => {
+    it('creates the client without any group membership', async () => {
         // given
         const wrapper = mountPage();
         await wrapper.get('#username').setValue('alice');
         await wrapper.get('#password').setValue('a-password-long-enough');
-        await wrapper.get('.chip-input').trigger('focus');
-        await wrapper.findAll('.option')[0]!.trigger('click');
-        await wrapper.get('.chip-input').trigger('focus');
-        await wrapper.findAll('.option')[0]!.trigger('click');
 
         // when
         await wrapper.get('button.btn-primary').trigger('click');
 
         // then
-        expect(mocks.createClient).toHaveBeenCalledWith({
-            username: 'alice',
-            req: {
-                mechanism: 'PLAIN',
-                password: 'a-password-long-enough',
-                groups: ['producers', 'admins'],
-            },
-        });
+        expect(mocks.createClient).toHaveBeenCalledTimes(1);
+        const {username, req} = mocks.createClient.mock.calls[0]![0];
+        expect(username).toBe('alice');
+        expect(req).toMatchObject({mechanism: 'PLAIN', password: 'a-password-long-enough'});
+        expect(req).not.toHaveProperty('groups');
+    });
+
+    it('offers no group selection', () => {
+        // when
+        const wrapper = mountPage();
+
+        // then
+        expect(wrapper.find('.chip-input').exists()).toBe(false);
+        expect(wrapper.text()).not.toMatch(/group/i);
     });
 });

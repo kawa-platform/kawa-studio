@@ -144,7 +144,7 @@ describe('auth clients', () => {
     const ADMIN = 'http://localhost:8080';
 
     it('creates a client through PUT /auth/clients/{name} on the admin API', async () => {
-        const client = { mechanism: 'PLAIN', password: 'secret', groups: ['producers', 'admins'] };
+        const client = { mechanism: 'PLAIN', password: 'secret' };
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
             new Response(JSON.stringify(client), { status: 200, headers: { 'content-type': 'application/json' } }),
         );
