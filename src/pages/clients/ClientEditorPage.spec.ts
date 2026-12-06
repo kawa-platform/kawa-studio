@@ -1,4 +1,4 @@
-import {mount} from '@vue/test-utils';
+import {mount, RouterLinkStub} from '@vue/test-utils';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {ref} from 'vue';
 import ClientEditorPage from './ClientEditorPage.vue';
@@ -29,7 +29,7 @@ vi.mock('vue-router', () => ({
 function mountPage() {
     return mount(ClientEditorPage, {
         global: {
-            stubs: {RouterLink: true, AppToast: true},
+            stubs: {RouterLink: RouterLinkStub, AppToast: true},
         },
     });
 }
@@ -53,43 +53,46 @@ describe('ClientEditorPage', () => {
         mocks.push.mockReset();
     });
 
-    it('replaces the client groups when editing', async () => {
+    it('saves without touching group membership', async () => {
         // given
         const wrapper = mountPage();
-        await wrapper.get('.remove').trigger('click');
-        await wrapper.get('.chip-input').trigger('focus');
-        await wrapper.findAll('.option').find((option) => option.text() === 'admins')!.trigger('click');
 
         // when
         await wrapper.get('form').trigger('submit');
 
         // then
-        expect(mocks.patchClient).toHaveBeenCalledWith({
-            username: 'alice',
-            body: {mechanism: 'PLAIN', groups: ['admins']},
-        });
+        expect(mocks.patchClient).toHaveBeenCalledTimes(1);
+        const {username, body} = mocks.patchClient.mock.calls[0]![0];
+        expect(username).toBe('alice');
+        expect(body).toMatchObject({mechanism: 'PLAIN'});
+        expect(body).not.toHaveProperty('groups');
     });
 
-    it('keeps managed groups out of reach', async () => {
-        // given
-        mocks.groups.mockReturnValue({
-            data: {value: [
-                {name: 'producers', clients: ['alice'], roles: [], managedBy: { principal: 'kawa-operator' }},
-                {name: 'orders', clients: [], roles: [], managedBy: { principal: 'kawa-operator' }},
-                {name: 'admins', clients: [], roles: [], managedBy: null},
-            ]},
-            error: {value: null},
-            isPending: {value: false},
-        });
-
+    it('lists the groups of the client read-only, each linking to its group edit page', () => {
         // when
         const wrapper = mountPage();
-        await wrapper.get('.chip-input').trigger('focus');
 
         // then
+        const links = wrapper.findAllComponents(RouterLinkStub);
+        const groupLinks = links.filter((link) => link.text() === 'producers');
+        expect(groupLinks).toHaveLength(1);
+        const to = groupLinks[0]!.props('to');
+        const target = typeof to === 'string' ? to.replace(/\/$/, '') : to;
+        expect([
+            '/rbac/groups/producers/edit',
+            {name: 'rbac-group-edit', params: {name: 'producers'}},
+        ]).toContainEqual(target);
+        expect(links.some((link) => link.text() === 'admins')).toBe(false);
+    });
+
+    it('has no group picker and no replace-memberships hint', () => {
+        // when
+        const wrapper = mountPage();
+
+        // then
+        expect(wrapper.find('.chip-input').exists()).toBe(false);
         expect(wrapper.find('.remove').exists()).toBe(false);
-        expect(wrapper.get('.chip').attributes('title')).toBe('Managed by kawa-operator, change it through Kubernetes');
-        expect(wrapper.findAll('.option').map((option) => option.text())).toEqual(['admins']);
+        expect(wrapper.text()).not.toContain('replaces its current group memberships');
     });
 
     it('warns and blocks saving a client managed by the operator', () => {

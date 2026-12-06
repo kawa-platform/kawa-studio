@@ -1,5 +1,4 @@
 import type { GroupView } from '@/api/types';
-import { managedTitle } from '@/lib/managed';
 
 export function validateUsername(username: string): string | null {
     if (!username) return 'Client name is required.';
@@ -23,16 +22,7 @@ export function validateCreateUser(form: { username: string; password: string })
     if (passwordError) errors.password = passwordError;
     return errors;
 }
-/// Group choices for a client's membership. A managed group's membership can only change
-/// through its owner, so it is never offered and, when the client is already in it, its chip
-/// is locked with the reason.
-export function groupChoices(groups: GroupView[]): { suggestions: string[]; locked: Record<string, string> } {
-    const suggestions: string[] = [];
-    const locked: Record<string, string> = {};
-    for (const group of groups) {
-        const reason = managedTitle(group.managedBy);
-        if (reason) locked[group.name] = reason;
-        else suggestions.push(group.name);
-    }
-    return { suggestions, locked };
+/// The groups a client belongs to. Membership is owned by the groups, so it is derived from them.
+export function groupsOfClient(groups: GroupView[] | undefined, username: string): GroupView[] {
+    return groups?.filter((group) => group.clients.includes(username)) ?? [];
 }
