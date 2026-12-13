@@ -219,7 +219,6 @@ describe('virtual topics', () => {
             topic: 'orders-v2',
             valueFormat: { type: 'json' as const },
             filter: { type: 'headerEquals' as const, header: 'region', value: 'eu' },
-            exposePhysicalTopic: true,
         };
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
             new Response(JSON.stringify(request), { status: 200 }),
@@ -260,7 +259,6 @@ describe('virtual topics', () => {
     it('puts the virtual-topic configuration to PUT /topics/{name} on the admin API', async () => {
         const response = {
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: { type: 'json' as const },
             filter: { type: 'headerMatches' as const, header: 'tenant', value: 'eu.*' },
         };
@@ -285,7 +283,7 @@ describe('virtual topics', () => {
     });
 
     it('carries the type discriminator and omits the filter when not requested', async () => {
-        const request = { topic: 'orders-v2', exposePhysicalTopic: true };
+        const request = { topic: 'orders-v2' };
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
             new Response(JSON.stringify(request), { status: 200 }),
         );
@@ -296,7 +294,7 @@ describe('virtual topics', () => {
             `${ADMIN}/topics/orders.eu`,
             {
                 method: 'PUT',
-                body: '{"type":"virtual","topic":"orders-v2","exposePhysicalTopic":true}',
+                body: '{"type":"virtual","topic":"orders-v2"}',
                 headers: { 'content-type': 'application/json' },
             },
         );

@@ -13,28 +13,24 @@ describe('buildVirtualTopicConfig', () => {
     it('omits the filter and value format when there is no clause', () => {
         expect(buildVirtualTopicConfig({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: null,
             filters: { clause: null },
             transformations: [],
             outputFormat: null,
         })).toEqual({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
         });
     });
 
     it('builds a single header-equals clause from trimmed form values', () => {
         expect(buildVirtualTopicConfig({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: null,
             filters: { clause: { type: 'headerEquals', header: ' region ', value: ' eu ' } },
             transformations: [],
             outputFormat: null,
         })).toEqual({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             filter: { type: 'headerEquals', header: 'region', value: 'eu' },
         });
     });
@@ -42,14 +38,12 @@ describe('buildVirtualTopicConfig', () => {
     it('builds a CEL clause from a trimmed expression', () => {
         expect(buildVirtualTopicConfig({
             topic: 'orders-v2',
-            exposePhysicalTopic: true,
             valueFormat: null,
             filters: { clause: { type: 'cel', expression: ' value.contains("error") ' } },
             transformations: [],
             outputFormat: null,
         })).toEqual({
             topic: 'orders-v2',
-            exposePhysicalTopic: true,
             filter: { type: 'cel', expression: 'value.contains("error")' },
         });
     });
@@ -57,14 +51,12 @@ describe('buildVirtualTopicConfig', () => {
     it('carries the JSON value format as the gateway payload-format object', () => {
         expect(buildVirtualTopicConfig({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: { type: 'json' },
             filters: { clause: { type: 'cel', expression: 'value.amount > 100' } },
             transformations: [],
             outputFormat: null,
         })).toEqual({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: { type: 'json' },
             filter: { type: 'cel', expression: 'value.amount > 100' },
         });
@@ -75,7 +67,6 @@ describe('buildVirtualTopicPatch', () => {
     it('clears the filter and value format explicitly when the form is empty', () => {
         expect(buildVirtualTopicPatch({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: null,
             filters: { clause: null },
             transformations: [],
@@ -83,7 +74,6 @@ describe('buildVirtualTopicPatch', () => {
         }, 'orders-eu')).toEqual({
             name: 'orders-eu',
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             filter: null,
             valueFormat: null,
         });
@@ -92,7 +82,6 @@ describe('buildVirtualTopicPatch', () => {
     it('carries a clause and the JSON value format through to the patch', () => {
         expect(buildVirtualTopicPatch({
             topic: 'orders-v2',
-            exposePhysicalTopic: true,
             valueFormat: { type: 'json' },
             filters: { clause: { type: 'cel', expression: 'value.amount > 100' } },
             transformations: [],
@@ -100,7 +89,6 @@ describe('buildVirtualTopicPatch', () => {
         }, 'orders-eu')).toEqual({
             name: 'orders-eu',
             topic: 'orders-v2',
-            exposePhysicalTopic: true,
             filter: { type: 'cel', expression: 'value.amount > 100' },
             valueFormat: { type: 'json' },
         });
@@ -109,7 +97,6 @@ describe('buildVirtualTopicPatch', () => {
     it('clears a previously set value format while keeping a header clause', () => {
         expect(buildVirtualTopicPatch({
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             valueFormat: null,
             filters: { clause: { type: 'headerEquals', header: 'region', value: 'eu' } },
             transformations: [],
@@ -117,7 +104,6 @@ describe('buildVirtualTopicPatch', () => {
         }, 'orders-eu')).toEqual({
             name: 'orders-eu',
             topic: 'orders-v2',
-            exposePhysicalTopic: false,
             filter: { type: 'headerEquals', header: 'region', value: 'eu' },
             valueFormat: null,
         });
@@ -169,7 +155,6 @@ describe('virtualTopicFormFromTopic', () => {
         expect(virtualTopicFormFromTopic(topic)).toEqual({
             name: 'orders-eu',
             topic: 'orders',
-            exposePhysicalTopic: false,
             valueFormat: null,
             filters: { clause: { type: 'headerEquals', header: 'region', value: 'eu' } },
             transformations: [],
@@ -192,7 +177,6 @@ describe('virtualTopicFormFromTopic', () => {
         expect(virtualTopicFormFromTopic(topic)).toEqual({
             name: 'orders',
             topic: 'orders.v1',
-            exposePhysicalTopic: false,
             valueFormat: { type: 'json' },
             filters: { clause: { type: 'cel', expression: 'value.amount > 100' } },
             transformations: [],
@@ -214,7 +198,6 @@ describe('virtualTopicFormFromTopic', () => {
         expect(virtualTopicFormFromTopic(topic)).toEqual({
             name: 'orders',
             topic: 'orders.v1',
-            exposePhysicalTopic: false,
             valueFormat: null,
             filters: { clause: null },
             transformations: [],
@@ -234,7 +217,6 @@ describe('transformations and value formats', () => {
 
     const form = (overrides: Partial<VirtualTopicConfigForm> = {}): VirtualTopicConfigForm => ({
         topic: 'orders-v2',
-        exposePhysicalTopic: false,
         valueFormat: { type: 'json' },
         filters: { clause: null },
         transformations: [],
@@ -295,7 +277,6 @@ describe('transformations and value formats', () => {
         expect(buildVirtualTopicPatch(loaded, 'orders', [])).toEqual({
             name: 'orders',
             topic: 'orders.v1',
-            exposePhysicalTopic: false,
             filter: null,
             valueFormat: { type: 'json' },
         });
@@ -381,7 +362,6 @@ describe('error headers', () => {
     it('leaves the default out of the request', () => {
         const config = buildVirtualTopicConfig({
             topic: 'orders.v1',
-            exposePhysicalTopic: false,
             valueFormat: { type: 'json', onDecodeError: 'include' },
             filters: { clause: { type: 'cel', expression: 'value.paid', errorHeader: true } },
             transformations: stepsFromConfig([{ type: 'cel', expression: 'value' }]),
@@ -394,5 +374,63 @@ describe('error headers', () => {
     it('carries a header filter\'s error header from the listing', () => {
         expect(clauseFromSummary({ kind: 'header', expression: 'region=eu', errorHeader: false }))
             .toEqual({ type: 'headerEquals', header: 'region', value: 'eu', errorHeader: false });
+    });
+});
+
+describe('requests carry only the gateway request schema', () => {
+    // The gateway rejects any unknown top-level key with 400, so a field that rode along from the
+    // loaded topic (a response-only field, or the removed exposePhysicalTopic) must never be sent.
+    const PUT_KEYS = ['type', 'topic', 'filter', 'valueFormat', 'transformations'];
+    const PATCH_KEYS = ['name', 'topic', 'filter', 'valueFormat', 'transformations'];
+
+    const loadedWithExtras = {
+        type: 'virtual',
+        name: 'orders-eu',
+        physicalTopic: 'orders.v1',
+        partitions: 3,
+        replicationFactor: 2,
+        messageCount: null,
+        sizeBytes: null,
+        config: { 'cleanup.policy': 'delete' },
+        managedBy: null,
+        exposePhysicalTopic: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        filter: { kind: 'header', expression: 'region=eu' },
+        valueFormat: { type: 'json' },
+        transformations: [{ type: 'dropFields', fields: ['a'] }],
+    } as unknown as Topic;
+
+    it('builds the create body without exposePhysicalTopic', () => {
+        const form = virtualTopicFormFromTopic(loadedWithExtras);
+
+        const config = buildVirtualTopicConfig(form);
+
+        expect(config).not.toHaveProperty('exposePhysicalTopic');
+        expect(config).toEqual({
+            topic: 'orders.v1',
+            valueFormat: { type: 'json' },
+            filter: { type: 'headerEquals', header: 'region', value: 'eu' },
+            transformations: [{ type: 'dropFields', fields: ['a'] }],
+        });
+        expect({ type: 'virtual', ...config }).toSatisfy(
+            (body: object) => Object.keys(body).every((key) => PUT_KEYS.includes(key)));
+    });
+
+    it('rebuilds an opened topic for PATCH with its other fields unchanged and nothing else', () => {
+        const form = virtualTopicFormFromTopic(loadedWithExtras);
+
+        const patch = buildVirtualTopicPatch(form, 'orders-eu', loadedWithExtras.transformations ?? []);
+
+        expect(patch).toEqual({
+            name: 'orders-eu',
+            topic: 'orders.v1',
+            filter: { type: 'headerEquals', header: 'region', value: 'eu' },
+            valueFormat: { type: 'json' },
+        });
+        expect(Object.keys(patch).every((key) => PATCH_KEYS.includes(key))).toBe(true);
+    });
+
+    it('does not carry exposePhysicalTopic in the form read from a topic', () => {
+        expect(virtualTopicFormFromTopic(loadedWithExtras)).not.toHaveProperty('exposePhysicalTopic');
     });
 });

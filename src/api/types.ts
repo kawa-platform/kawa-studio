@@ -49,8 +49,6 @@ export interface Topic {
     valueFormat?: PayloadFormatConfig | null;
     /// Virtual topics only, `[]` when none; null for physical topics.
     transformations?: TransformationConfig[] | null;
-    /// Virtual topics only; absent from physical-topic summaries.
-    exposePhysicalTopic?: boolean;
     config?: Record<string, string>;
     /// Virtual topics only; null when Studio may edit the topic.
     managedBy?: ManagedByView | null;
@@ -195,7 +193,6 @@ export type VirtualTopicConfigFilter = ErrorHeaderSetting & (
 
 export interface VirtualTopicConfig {
     topic: string;
-    exposePhysicalTopic: boolean;
     valueFormat?: PayloadFormatConfig;
     filter?: VirtualTopicConfigFilter;
     /// Omitted means none; the gateway's responses always carry it, `[]` when none.
@@ -208,7 +205,6 @@ export interface VirtualTopicConfig {
 export interface VirtualTopicPatch {
     name?: string;
     topic?: string;
-    exposePhysicalTopic?: boolean;
     valueFormat?: PayloadFormatConfig | null;
     filter?: VirtualTopicConfigFilter | null;
     transformations?: TransformationConfig[] | null;
