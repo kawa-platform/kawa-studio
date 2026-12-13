@@ -52,7 +52,6 @@ const managedBy = computed(() => existing.value?.managedBy ?? null);
 
 const name = ref('');
 const target = ref('');
-const exposePhysicalTopic = ref(false);
 const filters = ref<VirtualTopicFilterForm>({ clause: null });
 const valueFormat = ref<PayloadFormatConfig | null>(null);
 const steps = ref<StepForm[]>([]);
@@ -75,7 +74,6 @@ watch(existing, (topic) => {
     const form = virtualTopicFormFromTopic(topic);
     name.value = form.name;
     target.value = form.topic;
-    exposePhysicalTopic.value = form.exposePhysicalTopic;
     valueFormat.value = form.valueFormat;
     filters.value = form.filters;
     steps.value = form.transformations;
@@ -146,7 +144,6 @@ const submit = async (): Promise<void> => {
     try {
         const form = {
             topic: target.value,
-            exposePhysicalTopic: exposePhysicalTopic.value,
             valueFormat: valueFormat.value,
             filters: filters.value,
             transformations: steps.value,
@@ -284,14 +281,6 @@ const submitPhysical = async (): Promise<void> => {
                     />
                     <p class="hint">Exactly one. Fan-out is expressed by creating several virtual topics over the same physical one.</p>
                 </div>
-
-                <label class="check">
-                    <input v-model="exposePhysicalTopic" type="checkbox">
-                    <span>Also expose the physical topic to clients</span>
-                </label>
-                <p class="hint check-hint">
-                    Leave disabled when clients should access this topic only through its virtual name.
-                </p>
             </section>
 
             <section>
@@ -460,8 +449,6 @@ const submitPhysical = async (): Promise<void> => {
     margin-bottom: 9px;
     color: color-mix(in srgb, var(--color-text) 70%, transparent);
 }
-.check { display: flex; align-items: center; gap: 9px; font-size: 13px; margin-bottom: 14px; }
-.check-hint { margin: -7px 0 0 24px; }
 kbd {
     font-family: var(--mono);
     font-size: 10.5px;

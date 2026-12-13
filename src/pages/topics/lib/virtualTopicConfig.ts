@@ -23,7 +23,6 @@ export interface VirtualTopicFilterForm {
 
 export interface VirtualTopicConfigForm {
     topic: string;
-    exposePhysicalTopic: boolean;
     valueFormat: PayloadFormatConfig | null;
     filters: VirtualTopicFilterForm;
     /// The field steps; the output format is held apart and sent as the trailing `convert`.
@@ -74,7 +73,6 @@ function trimmedClause(clause: VirtualTopicConfigFilter): VirtualTopicConfigFilt
 export function buildVirtualTopicConfig(form: VirtualTopicConfigForm): VirtualTopicConfig {
     const config: VirtualTopicConfig = {
         topic: form.topic,
-        exposePhysicalTopic: form.exposePhysicalTopic,
     };
     if (form.valueFormat) {
         config.valueFormat = buildFormat(form.valueFormat);
@@ -148,7 +146,6 @@ export function virtualTopicFormFromTopic(topic: Topic): VirtualTopicForm {
     return {
         name: topic.name,
         topic: topic.physicalTopic ?? '',
-        exposePhysicalTopic: topic.exposePhysicalTopic ?? false,
         valueFormat: topic.valueFormat ? { ...topic.valueFormat } : null,
         filters: { clause: clauseFromSummary(topic.filter ?? null) },
         transformations: stepsFromConfig(topic.transformations),
