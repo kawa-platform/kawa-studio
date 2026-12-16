@@ -379,7 +379,7 @@ describe('error headers', () => {
 
 describe('requests carry only the gateway request schema', () => {
     // The gateway rejects any unknown top-level key with 400, so a field that rode along from the
-    // loaded topic (a response-only field, or the removed exposePhysicalTopic) must never be sent.
+    // loaded topic (a response-only field) must never be sent.
     const PUT_KEYS = ['type', 'topic', 'filter', 'valueFormat', 'transformations'];
     const PATCH_KEYS = ['name', 'topic', 'filter', 'valueFormat', 'transformations'];
 
@@ -393,19 +393,17 @@ describe('requests carry only the gateway request schema', () => {
         sizeBytes: null,
         config: { 'cleanup.policy': 'delete' },
         managedBy: null,
-        exposePhysicalTopic: true,
         createdAt: '2026-01-01T00:00:00Z',
         filter: { kind: 'header', expression: 'region=eu' },
         valueFormat: { type: 'json' },
         transformations: [{ type: 'dropFields', fields: ['a'] }],
     } as unknown as Topic;
 
-    it('builds the create body without exposePhysicalTopic', () => {
+    it('builds the create body from an opened topic with only request fields', () => {
         const form = virtualTopicFormFromTopic(loadedWithExtras);
 
         const config = buildVirtualTopicConfig(form);
 
-        expect(config).not.toHaveProperty('exposePhysicalTopic');
         expect(config).toEqual({
             topic: 'orders.v1',
             valueFormat: { type: 'json' },
@@ -428,9 +426,5 @@ describe('requests carry only the gateway request schema', () => {
             valueFormat: { type: 'json' },
         });
         expect(Object.keys(patch).every((key) => PATCH_KEYS.includes(key))).toBe(true);
-    });
-
-    it('does not carry exposePhysicalTopic in the form read from a topic', () => {
-        expect(virtualTopicFormFromTopic(loadedWithExtras)).not.toHaveProperty('exposePhysicalTopic');
     });
 });

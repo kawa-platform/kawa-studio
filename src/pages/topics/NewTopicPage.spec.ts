@@ -76,16 +76,7 @@ describe('NewTopicPage', () => {
         ];
     });
 
-    it('offers no option for exposing the physical topic', () => {
-        // when
-        const wrapper = mountPage();
-
-        // then
-        expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
-        expect(wrapper.text()).not.toMatch(/expose/i);
-    });
-
-    it('creates a virtual topic without exposePhysicalTopic', async () => {
+    it('creates a virtual topic with only request fields', async () => {
         // given
         const wrapper = mountPage();
         await wrapper.get('#vt-name').setValue('orders-eu');
@@ -98,14 +89,13 @@ describe('NewTopicPage', () => {
         expect(mocks.upsert).toHaveBeenCalledTimes(1);
         const { name, config } = mocks.upsert.mock.calls[0]![0];
         expect(name).toBe('orders-eu');
-        expect(config).not.toHaveProperty('exposePhysicalTopic');
         expect(config).toEqual({ topic: 'orders.v1' });
         expect({ type: 'virtual', ...config }).toSatisfy(
             (body: object) => Object.keys(body).every((key) => PUT_KEYS.includes(key)));
     });
 
     it('saves an opened virtual topic with its other fields unchanged and no extra keys', async () => {
-        // given: the loaded topic carries response-only fields and the legacy flag
+        // given: the loaded topic carries response-only fields
         mocks.params = { name: 'orders-eu' };
         mocks.topics = [
             { type: 'physical', name: 'orders.v1', partitions: 3, replicationFactor: 2 },
@@ -119,7 +109,6 @@ describe('NewTopicPage', () => {
                 sizeBytes: null,
                 config: { 'cleanup.policy': 'delete' },
                 managedBy: null,
-                exposePhysicalTopic: true,
                 createdAt: '2026-01-01T00:00:00Z',
                 filter: { kind: 'header', expression: 'region=eu' },
                 valueFormat: { type: 'json' },
@@ -135,7 +124,6 @@ describe('NewTopicPage', () => {
         expect(mocks.patch).toHaveBeenCalledTimes(1);
         const { currentName, request } = mocks.patch.mock.calls[0]![0];
         expect(currentName).toBe('orders-eu');
-        expect(request).not.toHaveProperty('exposePhysicalTopic');
         expect(Object.keys(request).every((key) => PATCH_KEYS.includes(key))).toBe(true);
         // transformations are omitted from a PATCH when untouched, which keeps the stored steps
         expect(request).toEqual({
