@@ -16,6 +16,16 @@ server {
         try_files $uri $uri/ /admin/index.html;
     }
 
+    # The gateway's /metrics is unauthenticated and scraped in-cluster only, so it is never
+    # reachable through the Studio host. These win over the /api/ prefix below.
+    location = /api/metrics {
+        return 404;
+    }
+
+    location ^~ /api/metrics/ {
+        return 404;
+    }
+
     # The gateway's admin API, for a studio built with VITE_API_BASE=/api and
     # VITE_ADMIN_API_BASE=/api: same origin, so no CORS. The trailing slash strips the /api prefix.
     location /api/ {
