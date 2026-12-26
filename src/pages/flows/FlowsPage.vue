@@ -1,48 +1,66 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { ApiError } from '@/api/error';
-import type { FlowWindow } from '@/api/types';
-import AppSwitch from '@/components/AppSwitch.vue';
 import { useModuleState } from '@/pages/modules/queries';
-import FlowsNav from './components/FlowsNav.vue';
-import FlowLists from './components/FlowLists.vue';
+import FlowSearch from './components/FlowSearch.vue';
 import FlowSidePanel from './components/FlowSidePanel.vue';
-import { filterGraph, LARGE_GRAPH, nodeDetails, nodeName, toDrawnGraph, type DrawnGraph } from './lib/graph';
-import { neighbourhood } from './lib/neighbourhood';
+import FlowSuggestions from './components/FlowSuggestions.vue';
+import { around, nodesFor } from './lib/around';
+import { chipOf, itemsOf, type Item } from './lib/chips';
+import { downstream } from './lib/downstream';
+import { LARGE_GRAPH, nodeDetails, nodeName, subgraph, toDrawnGraph, type DrawnGraph } from './lib/graph';
 import { useFlowGraph, useFlowSummary } from './queries';
-import { useFlowView, WINDOWS } from './useFlowView';
+import { useFlowView, windowLabel, WINDOWS } from './useFlowView';
 
 /// Loaded on demand: it carries the canvas and layout libraries.
 const FlowCanvas = defineAsyncComponent(() => import('./components/FlowCanvas.vue'));
 
-const { window: chosen, unit, inferred, idle, principal, prefix, cluster, view, focus, hops, open, leave } = useFlowView();
+const ICONS: Record<Item['kind'], string> = { topic: 'ph-stack', application: 'ph-app-window', principal: 'ph-user' };
+
+const { window: chosen, cluster, shown, following, add, remove, clear, follow, stopFollowing } = useFlowView();
 
 const moduleState = useModuleState('data-flows');
 const on = computed(() => moduleState.value === 'on');
-const monthOn = computed(() => on.value && idle.value && chosen.value !== '30d');
-const clusterFilter = computed(() => cluster.value || undefined);
 
-const query = computed(() => ({ window: chosen.value, cluster: clusterFilter.value }));
+const query = computed(() => ({ window: chosen.value, cluster: cluster.value || undefined }));
 const graph = useFlowGraph(query, on);
-const month = useFlowGraph(computed(() => ({ window: '30d' as FlowWindow, cluster: clusterFilter.value })), monthOn);
 const summary = useFlowSummary(query, on);
 
 const drawn = computed<DrawnGraph>(() => (graph.data.value
-    ? toDrawnGraph(graph.data.value, summary.data.value, monthOn.value ? month.data.value : undefined)
+    ? toDrawnGraph(graph.data.value, summary.data.value)
     : { nodes: [], edges: [] }));
-const filtered = computed(() => filterGraph(drawn.value, {
-    principal: principal.value || undefined,
-    prefix: prefix.value || undefined,
-    inferred: inferred.value,
-}));
+/// Lineage says where to follow the data, but is never drawn.
+const flows = computed<DrawnGraph>(() => ({ nodes: drawn.value.nodes, edges: drawn.value.edges.filter((e) => e.kind !== 'lineage') }));
 
-/// Lists when asked for, or unasked when the window's graph is too large to draw. A focus goes before either.
-const lists = computed(() => !focus.value && (view.value === 'lists'
-    || (view.value === '' && (graph.data.value?.nodes.length ?? 0) > LARGE_GRAPH)));
+const items = computed(() => itemsOf(drawn.value.nodes));
+const addable = computed(() => items.value.filter((i) => !shown.value.includes(i.id)));
+const chips = computed(() => shown.value.map((id) => chipOf(id, items.value)));
+const labels = computed(() => Object.fromEntries(drawn.value.nodes.map((n) => [n.id, n.label])));
+const period = computed(() => windowLabel(chosen.value).toLowerCase());
 
-/// The focused node's surroundings, from the whole graph: the filters do not apply to them.
-const near = computed(() => (focus.value ? neighbourhood(drawn.value, focus.value, hops.value) : null));
-const shown = computed(() => near.value?.graph ?? filtered.value);
+const followed = computed(() => (shown.value.length ? following.value : ''));
+const walked = computed(() => (followed.value ? downstream(drawn.value, followed.value) : null));
+
+const visible = computed<DrawnGraph>(() => {
+    const near = around(drawn.value, shown.value);
+    const onward = walked.value?.graph;
+    if (!onward) return near;
+    return subgraph(
+        drawn.value,
+        new Set([...near.nodes, ...onward.nodes].map((n) => n.id)),
+        new Set([...near.edges, ...onward.edges].map((e) => e.key)),
+    );
+});
+
+const marked = computed(() => new Set(shown.value.flatMap((id) => nodesFor(drawn.value.nodes, id))));
+const faded = computed(() => {
+    const onward = walked.value?.graph;
+    if (!onward) return new Set<string>();
+    const kept = new Set([...onward.nodes.map((n) => n.id), ...onward.edges.map((e) => e.key)]);
+    const all = [...visible.value.nodes.map((n) => n.id), ...visible.value.edges.map((e) => e.key)];
+    return new Set(all.filter((id) => !kept.has(id)));
+});
+const likely = computed(() => walked.value?.likely ?? new Set<string>());
 
 /// Holds until the page is left.
 const drawAll = ref(false);
@@ -52,25 +70,15 @@ const state = computed(() => {
     const error = graph.error.value;
     if (moduleState.value === 'off' || (error instanceof ApiError && error.code === '404')) return 'off';
     if (!graph.data.value) return error ? 'error' : 'loading';
-    if (!drawn.value.nodes.length) return 'empty';
-    if (lists.value) return 'lists';
-    if (!shown.value.nodes.length) {
-        if (!focus.value) return 'empty';
-        // The focused node may be an idle one that is still on its way.
-        return monthOn.value && !month.data.value && !month.error.value ? 'loading' : 'missing';
-    }
-    if (shown.value.nodes.length > LARGE_GRAPH && !drawAll.value) return 'large';
+    if (!shown.value.length) return 'start';
+    if (!visible.value.nodes.length) return 'missing';
+    if (visible.value.nodes.length > LARGE_GRAPH && !drawAll.value) return 'large';
     return 'canvas';
 });
 
-const focused = computed(() => !!focus.value && ['missing', 'large', 'canvas'].includes(state.value));
-
 const warnings = computed(() => (state.value === 'off' ? [] : [
     ...(graph.data.value?.warnings ?? []),
-    ...(summary.error.value && !summary.data.value
-        ? [lists.value ? 'The lists could not be loaded.' : 'Badges could not be loaded.']
-        : []),
-    ...(monthOn.value && month.error.value && !month.data.value ? ['Idle flows could not be loaded.'] : []),
+    ...(summary.error.value && !summary.data.value ? ['Some details could not be loaded.'] : []),
 ]));
 
 const clusters = computed(() => [...new Set([
@@ -79,65 +87,68 @@ const clusters = computed(() => [...new Set([
 ])].sort());
 
 const selected = ref<string | null>(null);
-const details = computed(() => (selected.value && state.value !== 'off' && !lists.value
-    ? nodeDetails(shown.value, selected.value)
+const details = computed(() => (selected.value && (state.value === 'canvas' || state.value === 'large')
+    ? nodeDetails(flows.value, selected.value)
     : null));
-const labels = computed(() => Object.fromEntries(drawn.value.nodes.map((n) => [n.id, n.label])));
 
-// A node that left the graph must not come back selected. While data loads, nothing has left.
-watch(shown, (next) => {
-    if (graph.data.value && !next.nodes.some((n) => n.id === selected.value)) selected.value = null;
-});
-watch([focus, lists], () => { selected.value = null; });
+// The panel closes when its node leaves the graph, or stops being drawn. While data loads, nothing has left.
+let drawnBefore = new Set<string>();
+watch(visible, (next) => {
+    if (!graph.data.value) return;
+    const now = new Set(next.nodes.map((n) => n.id));
+    const id = selected.value;
+    if (id && (!drawn.value.nodes.some((n) => n.id === id) || (drawnBefore.has(id) && !now.has(id)))) selected.value = null;
+    drawnBefore = now;
+}, { immediate: true });
 
-const viewKey = computed(() => JSON.stringify(
-    [chosen.value, principal.value, prefix.value, inferred.value, idle.value, cluster.value, focus.value, hops.value],
-));
+/// The panel closes, so that the whole path gets the width.
+function followData(id: string): void {
+    selected.value = null;
+    follow(id);
+}
+
+const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, shown.value, following.value]));
 </script>
 
 <template>
     <div>
         <h1>Data flows</h1>
-        <p class="lede">Which applications write to and read from which topics.</p>
-        <FlowsNav :current="lists ? 'lists' : 'topology'" />
+        <p class="lede">See who writes and reads your topics, and where the data goes.</p>
 
         <div class="controls">
-            <label>Window
-                <select v-model="chosen" class="input" aria-label="Window">
-                    <option v-for="w in WINDOWS" :key="w" :value="w">{{ w }}</option>
-                </select>
-            </label>
-            <label>Unit
-                <select v-model="unit" class="input" aria-label="Unit">
-                    <option value="records">records</option>
-                    <option value="bytes">bytes</option>
-                </select>
-            </label>
-            <label v-if="!lists && !focus">Principal
-                <input v-model="principal" class="input" aria-label="Principal">
-            </label>
-            <label v-if="!lists && !focus">Topic prefix
-                <input v-model="prefix" class="input" aria-label="Topic prefix">
-            </label>
-            <label v-if="clusters.length > 1 || cluster">Virtual cluster
-                <select v-model="cluster" class="input" aria-label="Virtual cluster">
-                    <option value="">All</option>
-                    <option v-for="name in clusters" :key="name" :value="name">{{ name }}</option>
-                </select>
-            </label>
-            <span v-if="!lists && !focus" class="toggle"><AppSwitch v-model="inferred" aria-label="Show inferred" />Show inferred</span>
-            <span v-if="!lists" class="toggle"><AppSwitch v-model="idle" aria-label="Show idle" :disabled="chosen === '30d'" />Show idle</span>
+            <FlowSearch class="search" :items="addable" @add="add" />
+            <select v-model="chosen" class="input" aria-label="Time window">
+                <option v-for="w in WINDOWS" :key="w.value" :value="w.value">{{ w.label }}</option>
+            </select>
+            <select v-if="clusters.length > 1 || cluster" v-model="cluster" class="input" aria-label="Virtual cluster">
+                <option value="">All virtual clusters</option>
+                <option v-for="name in clusters" :key="name" :value="name">{{ name }}</option>
+            </select>
         </div>
 
-        <p v-if="idle && !lists" class="muted note" data-idle-note>Flows older than 30 days are not shown.</p>
+        <div v-if="chips.length" class="chips">
+            <ul>
+                <li v-for="chip in chips" :key="chip.id" class="chip" data-chip>
+                    <i class="ph-duotone" :class="ICONS[chip.kind]" aria-hidden="true" />
+                    <span class="muted">{{ chip.kind }}</span>
+                    <span class="chip-name">{{ chip.name }}</span>
+                    <span v-if="chip.missing && graph.data.value" class="muted">no traffic in the {{ period }}</span>
+                    <button type="button" class="chip-remove" :aria-label="`Remove ${chip.name}`" @click="remove(chip.id)">
+                        <i class="ph-duotone ph-x" aria-hidden="true" />
+                    </button>
+                </li>
+            </ul>
+            <button type="button" class="btn btn-ghost" data-clear @click="clear()">Clear all</button>
+        </div>
+
         <p v-for="(warning, i) in warnings" :key="i" class="warning" data-warning>
             <i class="ph-duotone ph-warning" />{{ warning }}
         </p>
 
-        <div v-if="focused" class="focus">
-            <strong data-focus>{{ nodeName(focus, labels) }}</strong>
-            <button type="button" class="btn btn-secondary" data-expand :disabled="!near?.more" @click="hops++">Expand</button>
-            <button type="button" class="btn btn-secondary" data-unfocus @click="leave()">Show everything</button>
+        <div v-if="followed && state !== 'off'" class="following" data-following>
+            <strong>Following the data from {{ nodeName(followed, labels) }}</strong>
+            <button type="button" class="btn btn-secondary" data-stop @click="stopFollowing()">Stop following</button>
+            <span class="muted" data-legend>Solid: certain. Dotted: likely, the application may not pass this data on.</span>
         </div>
 
         <div v-if="state === 'off'" class="empty" data-state="off">
@@ -153,31 +164,32 @@ const viewKey = computed(() => JSON.stringify(
             <h4>The flows could not be loaded</h4>
             <p class="muted">{{ graph.error.value?.message }}</p>
         </div>
-        <div v-else-if="state === 'empty'" class="empty" data-state="empty">
-            <i class="ph-duotone ph-flow-arrow" />
-            <h4 v-if="drawn.nodes.length">No flow matches the filters in the last {{ chosen }}</h4>
-            <h4 v-else>No flows in the last {{ chosen }}</h4>
+        <div v-else-if="state === 'start'" class="empty" data-state="start">
+            <h4 v-if="!drawn.nodes.length">No traffic in the {{ period }}</h4>
+            <template v-else>
+                <h4>Add a topic, application or principal to see what is around it</h4>
+                <FlowSuggestions :summary="summary.data.value" :graph="drawn" @add="add" />
+            </template>
         </div>
         <div v-else-if="state === 'missing'" class="empty" data-state="missing">
             <i class="ph-duotone ph-flow-arrow" />
-            <h4>{{ nodeName(focus) }} has no flows in the last {{ chosen }}</h4>
-        </div>
-        <div v-else-if="state === 'lists'" data-view="lists">
-            <FlowLists :summary="summary.data.value" :graph="drawn" :unit="unit" @open="open" />
+            <h4>None of these had traffic in the {{ period }}</h4>
         </div>
         <div v-else class="body" :class="{ 'with-panel': details }">
             <div v-if="state === 'large'" class="empty" data-state="large">
                 <i class="ph-duotone ph-flow-arrow" />
-                <h4>{{ shown.nodes.length }} nodes are too many to draw unasked</h4>
-                <p v-if="!focus" class="muted">Narrow the view with the filters, or draw it all.</p>
-                <button type="button" class="btn btn-secondary" data-draw @click="drawAll = true">Draw anyway</button>
+                <h4>{{ visible.nodes.length }} items to draw</h4>
+                <button type="button" class="btn btn-secondary" data-draw @click="drawAll = true">Draw all {{ visible.nodes.length }} items</button>
             </div>
             <FlowCanvas
                 v-else
-                :graph="shown"
-                :unit="unit"
+                :graph="visible"
                 :selected="selected"
                 :view-key="viewKey"
+                :path="followed"
+                :marked="marked"
+                :faded="faded"
+                :likely="likely"
                 @select="selected = $event"
             />
             <FlowSidePanel
@@ -187,17 +199,56 @@ const viewKey = computed(() => JSON.stringify(
                 :labels="labels"
                 @close="selected = null"
                 @select="selected = $event"
-            />
+            >
+                <template #actions>
+                    <button v-if="!shown.includes(details.node.id)" type="button" class="btn btn-secondary" data-add @click="add(details.node.id)">
+                        Add to canvas
+                    </button>
+                    <button
+                        v-if="details.node.kind === 'topic' && details.node.id !== following"
+                        type="button"
+                        class="btn btn-secondary"
+                        data-follow
+                        @click="followData(details.node.id)"
+                    >Follow the data</button>
+                </template>
+            </FlowSidePanel>
         </div>
     </div>
 </template>
 
-<style scoped src="./flows.css"></style>
-
 <style scoped>
-.note { margin: 0 0 10px; font-size: 13px; }
-.focus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
-.focus strong { margin-right: auto; overflow-wrap: anywhere; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 10px; }
+.search { flex: 1 1 280px; }
+.controls select { width: auto; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.chips ul { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 3px 4px 3px 10px;
+    font-size: 13px;
+    background: var(--color-surface);
+    border: 1px solid var(--chrome-line);
+    border-radius: 999px;
+}
+.chip-name { font-weight: 600; overflow-wrap: anywhere; }
+.chip-remove {
+    display: inline-flex;
+    padding: 4px;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+.chip-remove:hover { background: var(--row-hover); color: var(--color-text); }
+.chip-remove:focus-visible { outline: 2px solid var(--color-accent); }
+.warning { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; color: color-mix(in srgb, var(--warning) 75%, var(--color-text)); }
+.following { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; font-size: 13px; overflow-wrap: anywhere; }
+.following .muted { flex-basis: 100%; }
 .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .body.with-panel { grid-template-columns: minmax(0, 1fr) 320px; }
 .side { max-height: clamp(420px, calc(100vh - 340px), 760px); }

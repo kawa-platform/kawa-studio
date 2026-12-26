@@ -58,7 +58,7 @@ vi.mock('./FlowCanvas.vue', () => ({
     __esModule: true,
     default: {
         name: 'FlowCanvas',
-        props: ['graph', 'unit', 'selected'],
+        props: ['graph', 'selected'],
         emits: ['select'],
         template: '<div data-canvas />',
     },
@@ -110,6 +110,13 @@ describe('FlowsTab', () => {
         await wrapper.get('select[aria-label="Window"]').setValue('24h');
         expect(mocks.flowCalls[0]!.args()).toEqual(['orders', '24h', true]);
         expect(mocks.graphCalls[0]!.args()).toEqual([{ window: '24h' }, true]);
+    });
+
+    it('names the windows in words', async () => {
+        const wrapper = await mountTab();
+
+        expect(texts(wrapper, 'select[aria-label="Window"] option'))
+            .toEqual(['Last 15 minutes', 'Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days']);
     });
 
     it('lists writers and readers with their rates, virtual topic and group', async () => {
@@ -250,13 +257,12 @@ describe('FlowsTab', () => {
             [expect.stringContaining('via eu.orders')]);
     });
 
-    it('draws one hop in bytes and expands until there is nothing more', async () => {
+    it('draws one hop without lineage and goes further until there is nothing more', async () => {
         // given
         const wrapper = await mountTab();
-        expect(canvas(wrapper).props('unit')).toBe('bytes');
         expect(nodeIds(wrapper)).toEqual(expect.arrayContaining([ORDERS.id, CHECKOUT.id, BILLING.id, ANALYTICS.id]));
         expect(nodeIds(wrapper)).not.toContain(INVOICES.id);
-        expect(expand(wrapper).text()).toBe('Expand');
+        expect(expand(wrapper).text()).toBe('Show one step further');
 
         // when
         await click(wrapper, 'button[data-expand]');
@@ -267,6 +273,7 @@ describe('FlowsTab', () => {
 
         await click(wrapper, 'button[data-expand]');
         expect(nodeIds(wrapper)).toContain(EMAIL.id);
+        expect(drawn(wrapper).edges.filter((e) => e.kind === 'lineage')).toEqual([]);
         expect(expand(wrapper).attributes('disabled')).toBeDefined();
     });
 
@@ -293,7 +300,7 @@ describe('FlowsTab', () => {
         expect(wrapper.find('[data-state="large"]').exists()).toBe(true);
         expect(wrapper.find('[data-canvas]').exists()).toBe(false);
         expect(wrapper.get('[data-impact]').text()).toBe('3 readers, 1 writer');
-        expect(wrapper.get('button[data-draw]').text()).toBe('Draw anyway');
+        expect(wrapper.get('button[data-draw]').text()).toBe('Draw all 152 items');
 
         await click(wrapper, 'button[data-draw]');
 

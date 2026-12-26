@@ -5,7 +5,7 @@ import { edgeKey, type NodeDetails } from '../lib/graph';
 import { BILLING_READS, CHECKOUT, CHECKOUT_WRITES, ORDERS } from '../lib/graph.fixtures';
 
 const details: NodeDetails = {
-    node: { ...ORDERS, idle: false, badges: [] },
+    node: { ...ORDERS, badges: [] },
     principals: ['billing', 'checkout'],
     clientIds: ['checkout-svc-1', 'checkout-svc-2'],
     groups: ['billing'],
@@ -13,7 +13,7 @@ const details: NodeDetails = {
     lastSeen: CHECKOUT_WRITES.lastSeen,
     written: { recordsPerSec: 2100, bytesPerSec: 530112 },
     read: { recordsPerSec: 812, bytesPerSec: 7000 },
-    edges: [CHECKOUT_WRITES, BILLING_READS].map((edge) => ({ ...edge, key: edgeKey(edge), idle: false })),
+    edges: [CHECKOUT_WRITES, BILLING_READS].map((edge) => ({ ...edge, key: edgeKey(edge) })),
 };
 
 const mountPanel = () => mount(FlowSidePanel, { props: { details } });
@@ -32,6 +32,20 @@ describe('FlowSidePanel', () => {
         ]) {
             expect(text).toContain(expected);
         }
+    });
+
+    it('puts the actions it is given under the header', () => {
+        const wrapper = mount(FlowSidePanel, {
+            props: { details },
+            slots: { actions: '<button data-action>Act</button>' },
+        });
+
+        const action = wrapper.get('[data-node-panel] button[data-action]').element;
+        const follows = (first: Element, second: Element) =>
+            !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(follows(wrapper.get('header').element, action)).toBe(true);
+        expect(wrapper.get('header').element.contains(action)).toBe(false);
+        expect(follows(action, wrapper.get('dl').element)).toBe(true);
     });
 
     it('has a row per edge with the other node, its rates and group', () => {

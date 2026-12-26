@@ -75,14 +75,12 @@ describe('router', () => {
         expect(router.currentRoute.value.name).toBe('admin-user-edit');
     });
 
-    it.each([
-        ['/flows', 'flows', 'Data flows'],
-        ['/flows/lineage', 'flows-lineage', 'Lineage'],
-    ])('resolves %s as a page of the data flows module', (path, name, crumb) => {
-        const route = router.resolve(path);
+    it('resolves /flows as the one page of the data flows module', () => {
+        const route = router.resolve('/flows');
 
-        expect(route.name).toBe(name);
-        expect(route.meta.crumb).toBe(crumb);
+        expect(route.name).toBe('flows');
+        expect(route.meta.crumb).toBe('Data flows');
         expect(route.meta.module).toBe('data-flows');
+        expect(router.hasRoute('flows-lineage')).toBe(false);
     });
 });

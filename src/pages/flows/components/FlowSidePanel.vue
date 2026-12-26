@@ -11,9 +11,7 @@ const other = (edge: DrawnEdge): string => (edge.from === props.details.node.id 
 const relation = (edge: DrawnEdge): string => {
     const outgoing = edge.from === props.details.node.id;
     if (edge.kind === 'writes') return outgoing ? 'writes to' : 'written by';
-    if (edge.kind === 'reads') return outgoing ? 'read by' : 'reads from';
-    const basis = edge.basis === 'transaction' ? 'EOS' : 'inferred';
-    return `${outgoing ? 'feeds' : 'fed by'} (${basis})`;
+    return outgoing ? 'read by' : 'reads from';
 };
 
 const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
@@ -28,6 +26,7 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
                 <i class="ph-duotone ph-x" />
             </button>
         </header>
+        <div class="actions"><slot name="actions" /></div>
 
         <dl>
             <template v-for="list in [
@@ -58,7 +57,7 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
                     <span class="muted">{{ relation(edge) }}</span>
                     <button type="button" class="other" @click="emit('select', other(edge))">{{ nodeName(other(edge), labels) }}</button>
                 </div>
-                <div v-if="edge.kind !== 'lineage'">{{ rates(edge) }}</div>
+                <div>{{ rates(edge) }}</div>
                 <div v-if="edge.group">group <span class="mono">{{ edge.group }}</span></div>
                 <div class="muted">
                     first <time :datetime="edge.firstSeen" :title="edge.firstSeen">{{ formatSeen(edge.firstSeen) }}</time>,
@@ -80,6 +79,8 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
 }
 header { display: flex; align-items: center; gap: 8px; }
 h2 { font-size: 16px; margin: 0 auto 0 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.actions:empty { display: none; }
 h3 { font-size: 13px; margin: 16px 0 8px; }
 dl { display: grid; grid-template-columns: 90px 1fr; gap: 6px 10px; margin: 12px 0 0; }
 dt { color: var(--faint); }

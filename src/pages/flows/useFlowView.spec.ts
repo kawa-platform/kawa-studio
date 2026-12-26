@@ -2,7 +2,11 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { useFlowView } from './useFlowView';
+import { useFlowView, windowLabel, WINDOWS } from './useFlowView';
+
+const ORDERS = 'topic:default:orders';
+const INVOICES = 'topic:default:invoices';
+const BILLING = 'app:default:billing:billing';
 
 async function viewAt(url: string) {
     const page = { render: () => null };
@@ -15,105 +19,117 @@ async function viewAt(url: string) {
             return () => h('div');
         },
     }), { global: { plugins: [router] } });
-    const set = async <K extends Exclude<keyof typeof view, 'open' | 'leave'>>(key: K, value: (typeof view)[K]['value']) => {
-        (view[key] as { value: unknown }).value = value;
-        await flushPromises();
-    };
-    return { view, router, set };
+    return { view, router };
 }
 
 const values = (view: ReturnType<typeof useFlowView>) =>
     Object.fromEntries(Object.entries(view)
         .flatMap(([key, member]) => (typeof member === 'function' ? [] : [[key, member.value]])));
 
-const DEFAULTS = {
-    window: '1h', unit: 'bytes', inferred: true, idle: false, principal: '', prefix: '', cluster: '', topic: '',
-    view: '', focus: '', hops: 1,
+const DEFAULTS = { window: '1h', cluster: '', shown: [], following: '' };
+
+/// The URL's query, read the way a shared link would be.
+const urlOf = (router: Awaited<ReturnType<typeof viewAt>>['router']) => {
+    const query = new URL(router.currentRoute.value.fullPath, 'http://studio').searchParams;
+    return { window: query.get('window'), cluster: query.get('cluster'), show: query.getAll('show'), follow: query.get('follow') };
 };
 
+describe('WINDOWS', () => {
+    it('names each window in words', () => {
+        expect(WINDOWS).toEqual([
+            { value: '15m', label: 'Last 15 minutes' },
+            { value: '1h', label: 'Last hour' },
+            { value: '24h', label: 'Last 24 hours' },
+            { value: '7d', label: 'Last 7 days' },
+            { value: '30d', label: 'Last 30 days' },
+        ]);
+        expect(WINDOWS.map((w) => windowLabel(w.value))).toEqual(WINDOWS.map((w) => w.label));
+    });
+});
+
 describe('useFlowView', () => {
-    it('has its defaults on a bare URL, and for an unknown window or unit', async () => {
+    it('has its defaults on a bare URL, and for an unknown window', async () => {
         expect(values((await viewAt('/flows')).view)).toEqual(DEFAULTS);
-        expect(values((await viewAt('/flows?window=2h&unit=messages')).view)).toEqual(DEFAULTS);
+        expect(values((await viewAt('/flows?window=2h')).view)).toEqual(DEFAULTS);
     });
 
     it('reads the view from the URL', async () => {
-        const { view } = await viewAt('/flows?window=7d&unit=records&inferred=false&idle=true&principal=billing&prefix=eu.&cluster=eu&topic=orders');
+        const { view } = await viewAt(`/flows?window=7d&cluster=eu&show=${ORDERS}&show=${BILLING}&follow=${ORDERS}`);
 
-        expect(values(view)).toEqual({
-            window: '7d', unit: 'records', inferred: false, idle: true, principal: 'billing', prefix: 'eu.', cluster: 'eu', topic: 'orders',
-            view: '', focus: '', hops: 1,
-        });
+        expect(values(view)).toEqual({ window: '7d', cluster: 'eu', shown: [ORDERS, BILLING], following: ORDERS });
     });
 
-    it('replaces the URL, keeping other keys and leaving defaults out', async () => {
-        // given
-        const { router, set } = await viewAt('/flows?focus=topic:default:orders');
-        const replace = vi.spyOn(router, 'replace');
+    it('lists a single shown id, and each repeated one once, in order', async () => {
+        expect((await viewAt(`/flows?show=${ORDERS}`)).view.shown.value).toEqual([ORDERS]);
+        expect((await viewAt(`/flows?show=${BILLING}&show=${ORDERS}&show=${BILLING}`)).view.shown.value)
+            .toEqual([BILLING, ORDERS]);
+    });
+
+    it('replaces the URL for the window and cluster, keeping the chips and leaving defaults out', async () => {
+        const { view, router } = await viewAt(`/flows?show=${ORDERS}`);
         const push = vi.spyOn(router, 'push');
 
-        // when
-        await set('window', '24h');
-        await set('inferred', false);
-        await set('idle', true);
-
-        // then
-        expect(router.currentRoute.value.query).toEqual({
-            focus: 'topic:default:orders', window: '24h', inferred: 'false', idle: 'true',
-        });
-        expect(replace).toHaveBeenCalled();
+        view.window.value = '24h';
+        await flushPromises();
+        view.cluster.value = 'eu';
+        await flushPromises();
+        expect(urlOf(router)).toEqual({ window: '24h', cluster: 'eu', show: [ORDERS], follow: null });
         expect(push).not.toHaveBeenCalled();
 
-        // and back to the defaults
-        await set('window', '1h');
-        await set('inferred', true);
-        await set('idle', false);
-        expect(router.currentRoute.value.query).toEqual({ focus: 'topic:default:orders' });
+        view.window.value = '1h';
+        await flushPromises();
+        view.cluster.value = '';
+        await flushPromises();
+        expect(urlOf(router)).toEqual({ window: null, cluster: null, show: [ORDERS], follow: null });
     });
 
-    it('writes the starting topic to the URL and leaves an empty one out', async () => {
-        const { router, set } = await viewAt('/flows');
-
-        await set('topic', 'orders');
-        expect(router.currentRoute.value.query).toEqual({ topic: 'orders' });
-
-        await set('topic', '');
-        expect(router.currentRoute.value.query).toEqual({});
-    });
-
-    it('reads the view, focus and hops from the URL', async () => {
-        const { view } = await viewAt('/flows?view=lists&focus=topic:default:orders&hops=3');
-
-        expect(values(view)).toMatchObject({ view: 'lists', focus: 'topic:default:orders', hops: 3 });
-    });
-
-    it.each(['0', '-2', '1.5', 'many'])('reads an unknown view as not chosen and %s hops as 1', async (hops) => {
-        const { view } = await viewAt(`/flows?view=table&hops=${hops}`);
-
-        expect(values(view)).toMatchObject({ view: '', hops: 1 });
-    });
+    const START = `/flows?window=7d&cluster=eu&show=${ORDERS}&show=${BILLING}&follow=${ORDERS}`;
 
     it.each([
-        ['open', { window: '7d', view: 'lists', focus: 'topic:default:orders' }],
-        ['leave', { window: '7d', view: 'lists' }],
-    ] as const)('adds one history entry on %s, so that back returns', async (action, query) => {
+        ['add', (view: ReturnType<typeof useFlowView>) => view.add(INVOICES), [ORDERS, BILLING, INVOICES], ORDERS],
+        ['remove', (view: ReturnType<typeof useFlowView>) => view.remove(BILLING), [ORDERS], ORDERS],
+        ['remove of the followed', (view: ReturnType<typeof useFlowView>) => view.remove(ORDERS), [BILLING], null],
+        ['clear', (view: ReturnType<typeof useFlowView>) => view.clear(), [], null],
+        ['follow', (view: ReturnType<typeof useFlowView>) => view.follow(INVOICES), [ORDERS, BILLING, INVOICES], INVOICES],
+        ['stopFollowing', (view: ReturnType<typeof useFlowView>) => view.stopFollowing(), [ORDERS, BILLING], null],
+    ])('adds one history entry on %s, keeping window and cluster', async (_action, act, show, follow) => {
         // given
-        const before = { window: '7d', view: 'lists', focus: 'topic:default:a', hops: '3' };
-        const { view, router } = await viewAt('/flows?window=7d&view=lists&focus=topic:default:a&hops=3');
+        const { view, router } = await viewAt(START);
         const push = vi.spyOn(router, 'push');
 
         // when
-        if (action === 'open') view.open('topic:default:orders');
-        else view.leave();
+        act(view);
         await flushPromises();
 
         // then
-        expect(router.currentRoute.value.query).toEqual(query);
+        expect(urlOf(router)).toEqual({ window: '7d', cluster: 'eu', show, follow });
+        expect(view.shown.value).toEqual(show);
+        expect(view.following.value).toBe(follow ?? '');
         expect(push).toHaveBeenCalledTimes(1);
 
         // and back
         router.back();
         await flushPromises();
-        expect(router.currentRoute.value.query).toEqual(before);
+        expect(urlOf(router)).toEqual({ window: '7d', cluster: 'eu', show: [ORDERS, BILLING], follow: ORDERS });
+    });
+
+    it('does nothing when adding what is already shown', async () => {
+        const { view, router } = await viewAt(`/flows?show=${ORDERS}`);
+        const push = vi.spyOn(router, 'push');
+
+        view.add(ORDERS);
+        await flushPromises();
+
+        expect(push).not.toHaveBeenCalled();
+        expect(view.shown.value).toEqual([ORDERS]);
+    });
+
+    it('follows a topic already shown without adding it twice', async () => {
+        const { view, router } = await viewAt(`/flows?show=${ORDERS}`);
+
+        view.follow(ORDERS);
+        await flushPromises();
+
+        expect(urlOf(router)).toMatchObject({ show: [ORDERS], follow: ORDERS });
     });
 });
