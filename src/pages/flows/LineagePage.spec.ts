@@ -6,7 +6,7 @@ import type { FlowGraphView } from '@/api/types';
 import LineagePage from './LineagePage.vue';
 import type { DrawnGraph } from './lib/graph';
 import {
-    BILLING_LINEAGE, edge, EU_ORDERS, graph, INFERRED_LINEAGE, INVOICES, ORDERS, ORDERS_V1, SCENARIO, topic,
+    application, BILLING_LINEAGE, edge, EU_ORDERS, graph, INFERRED_LINEAGE, INVOICES, ORDERS, ORDERS_V1, SCENARIO, topic,
 } from './lib/graph.fixtures';
 
 interface Call {
@@ -95,7 +95,7 @@ const nodeIds = (wrapper: Page) => drawn(wrapper).nodes.map((node) => node.id).s
 /// A lineage chain of this many topics, starting at `t0`.
 const chain = (count: number) => graph(
     Array.from({ length: count }, (_, i) => topic(`t${i}`)),
-    Array.from({ length: count - 1 }, (_, i) => edge('lineage', `topic:t${i}`, `topic:t${i + 1}`, { basis: 'transaction' })),
+    Array.from({ length: count - 1 }, (_, i) => edge('lineage', topic(`t${i}`).id, topic(`t${i + 1}`).id, { basis: 'transaction' })),
 );
 
 const WITH_INFERRED = graph(SCENARIO.nodes, [...SCENARIO.edges, INFERRED_LINEAGE]);
@@ -172,6 +172,30 @@ describe('LineagePage', () => {
         expect(router.currentRoute.value.query.topic).toBe('invoices');
         expect(canvas(wrapper).props('selected')).toBe(INVOICES.id);
         expect(nodeIds(wrapper)).toEqual([INVOICES.id, ORDERS_V1.id].sort());
+    });
+
+    it('selects the topic of that name in its virtual cluster, keeping the name in the URL', async () => {
+        // given
+        const eu = { virtualCluster: 'eu' };
+        const [payments, ledger, archive] = [topic('payments', eu), topic('ledger', eu), topic('archive', eu)];
+        const namesake = application('User:alice', 'payments', ['c'], 'eu');
+        const lineage = (from: string, to: string) =>
+            edge('lineage', from, to, { basis: 'transaction', via: namesake.id });
+        mocks.state.graph = graph(
+            [namesake, payments, ledger, archive], [lineage(payments.id, ledger.id), lineage(ledger.id, archive.id)]);
+
+        // when
+        const { wrapper, router } = await mountPage('/flows/lineage?topic=payments');
+
+        // then
+        expect(canvas(wrapper).props('selected')).toBe(payments.id);
+        expect(nodeIds(wrapper)).toEqual([payments.id, ledger.id, archive.id].sort());
+
+        // and another one
+        canvas(wrapper).vm.$emit('select', ledger.id);
+        await settle();
+        expect(router.currentRoute.value.query.topic).toBe('ledger');
+        expect(canvas(wrapper).props('selected')).toBe(ledger.id);
     });
 
     it.each(['off', 'loading'] as const)('sends no request while the module state is %s', async (state) => {

@@ -22,7 +22,7 @@ describe('FlowsNav', () => {
         'links the three views, keeping only window and inferred, with %s marked',
         async (current) => {
             const links = await navAt(
-                '/flows/lineage?window=7d&inferred=false&topic=orders&principal=billing&unit=records&view=lists&focus=topic:a&hops=2',
+                '/flows/lineage?window=7d&inferred=false&topic=orders&principal=billing&unit=records&view=lists&focus=topic:default:a&hops=2',
                 current,
             );
 

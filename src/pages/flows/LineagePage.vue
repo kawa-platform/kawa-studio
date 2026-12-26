@@ -4,7 +4,7 @@ import { ApiError } from '@/api/error';
 import AppSwitch from '@/components/AppSwitch.vue';
 import { useModuleState } from '@/pages/modules/queries';
 import FlowsNav from './components/FlowsNav.vue';
-import { LARGE_GRAPH, toDrawnGraph } from './lib/graph';
+import { LARGE_GRAPH, toDrawnGraph, topicId } from './lib/graph';
 import { lineageFrom } from './lib/lineage';
 import { useFlowGraph } from './queries';
 import { useFlowView, WINDOWS } from './useFlowView';
@@ -106,7 +106,7 @@ const viewKey = computed(() => JSON.stringify([chosen.value, topic.value, inferr
             v-else
             :graph="lineage"
             unit="bytes"
-            :selected="`topic:${topic}`"
+            :selected="topicId(drawn.nodes, topic) ?? null"
             :view-key="viewKey"
             :labels="labels"
             show-via

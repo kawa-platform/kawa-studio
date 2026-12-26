@@ -1,9 +1,9 @@
-import { familyOf, topicFamilies, type DrawnEdge, type DrawnGraph } from './graph';
+import { familyOf, topicFamilies, topicId, type DrawnEdge, type DrawnGraph } from './graph';
 
 /// The topics a topic's records end up in: its lineage edges, followed downstream.
 export function lineageFrom(graph: DrawnGraph, topic: string, { inferred }: { inferred: boolean }): DrawnGraph {
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-    const start = byId.get(`topic:${topic}`);
+    const start = byId.get(topicId(graph.nodes, topic) ?? '');
     if (!start) return { nodes: [], edges: [] };
 
     const lineage = graph.edges.filter((e) => e.kind === 'lineage' && (inferred || e.basis !== 'inferred'));

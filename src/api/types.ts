@@ -535,7 +535,7 @@ export interface FlowGraphView {
     edges: FlowEdgeView[];
 }
 
-/// GET /flows/summary. The topic lists hold node ids, such as `topic:orders`.
+/// GET /flows/summary. The topic lists hold node ids, such as `topic:default:orders`.
 export interface FlowSummaryView {
     window: string;
     generatedAt: string;

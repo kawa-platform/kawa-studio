@@ -217,7 +217,7 @@ export const fetchApi: KawaApi = {
         }),
 
     getFlowGraph: ({window, cluster}) => adminRequest<FlowGraphView>('/flows/graph' + query({window, cluster})),
-    getFlowSummary: (window) => adminRequest<FlowSummaryView>('/flows/summary' + query({window})),
+    getFlowSummary: ({window, cluster}) => adminRequest<FlowSummaryView>('/flows/summary' + query({window, cluster})),
     getTopicFlows: (name, {window, hops}) =>
         adminRequest<TopicFlowsView>(`/topics/${encodeURIComponent(name)}/flows` + query({window, hops: String(hops)})),
     getFlowSettings: () => adminRequest<FlowSettingsView>('/flows/settings'),

@@ -3,11 +3,11 @@ import type { FlowEdgeView, FlowNodeView } from '@/api/types';
 import { edgeKey, toDrawnGraph } from './graph';
 import { lineageFrom } from './lineage';
 import {
-    BILLING, BILLING_LINEAGE, edge, EU_ORDERS, graph, INFERRED_LINEAGE, INVOICES, ORDERS, ORDERS_V1, SCENARIO, topic,
+    application, BILLING, BILLING_LINEAGE, edge, EU_ORDERS, graph, INFERRED_LINEAGE, INVOICES, ORDERS, ORDERS_V1, SCENARIO, topic,
 } from './graph.fixtures';
 
 const lineage = (from: string, to: string) =>
-    edge('lineage', `topic:${from}`, `topic:${to}`, { basis: 'transaction', via: BILLING.id });
+    edge('lineage', topic(from).id, topic(to).id, { basis: 'transaction', via: BILLING.id });
 
 const scenario = toDrawnGraph(graph(SCENARIO.nodes, [...SCENARIO.edges, INFERRED_LINEAGE]));
 
@@ -65,6 +65,18 @@ describe('lineageFrom', () => {
             [ORDERS, EU_ORDERS, topic('x'), topic('y')], [lineage('orders', 'x'), own]));
 
         expect(walk('eu.orders', drawn)).toEqual(expected([EU_ORDERS, ORDERS, topic('y')], [own]));
+    });
+
+    it('starts at the topic of that name in its virtual cluster, not at an application labelled so', () => {
+        // given
+        const eu = { virtualCluster: 'eu' };
+        const [payments, ledger] = [topic('payments', eu), topic('ledger', eu)];
+        const namesake = application('User:alice', 'payments', ['c'], 'eu');
+        const carried = edge('lineage', payments.id, ledger.id, { basis: 'transaction', via: namesake.id });
+        const drawn = toDrawnGraph(graph([namesake, payments, ledger], [carried]));
+
+        // then
+        expect(walk('payments', drawn)).toEqual(expected([payments, ledger], [carried]));
     });
 
     it('holds only the start topic without lineage, and nothing for an unknown topic', () => {

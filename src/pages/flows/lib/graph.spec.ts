@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { edgeKey, filterGraph, LARGE_GRAPH, nodeDetails, principalOf, shapeKey, toDrawnGraph } from './graph';
+import {
+    edgeKey, filterGraph, LARGE_GRAPH, nodeDetails, nodeName, principalOf, shapeKey, toDrawnGraph, topicId,
+} from './graph';
 import type { DrawnGraph } from './graph';
 import {
     ANALYTICS, ANALYTICS_READS_EU, application, BILLING, BILLING_LINEAGE, BILLING_READS, BILLING_WRITES, CHECKOUT,
@@ -12,18 +14,18 @@ const keysOf = (edges: Parameters<typeof edgeKey>[0][]) => edges.map(edgeKey).so
 const badgesOf = (drawn: DrawnGraph, id: string) => drawn.nodes.find((node) => node.id === id)?.badges;
 
 describe('edgeKey', () => {
-    const base = edge('reads', 'topic:a', 'app:p:x', { group: 'g', via: 'app:p:y' });
+    const base = edge('reads', 'topic:default:a', 'app:default:p:x', { group: 'g', via: 'app:default:p:y' });
 
     it('ignores rates and timestamps', () => {
         expect(edgeKey({ ...base, recordsPerSec: 5, bytesPerSec: 9, lastSeen: LAST_SEEN })).toBe(edgeKey(base));
     });
 
     it.each([
-        ['from', { from: 'topic:b' }],
-        ['to', { to: 'app:p:z' }],
+        ['from', { from: 'topic:default:b' }],
+        ['to', { to: 'app:default:p:z' }],
         ['kind', { kind: 'writes' as const }],
         ['group', { group: 'h' }],
-        ['via', { via: 'app:p:z' }],
+        ['via', { via: 'app:default:p:z' }],
     ])('tells edges apart by %s', (_field, change) => {
         expect(edgeKey({ ...base, ...change })).not.toBe(edgeKey(base));
     });
@@ -73,11 +75,48 @@ describe('toDrawnGraph', () => {
     });
 });
 
+describe('nodeName', () => {
+    it('is the label of a known id', () => {
+        expect(nodeName(ORDERS.id, { [ORDERS.id]: 'Orders' })).toBe('Orders');
+    });
+
+    it.each([
+        ['topic:default:orders', 'orders'],
+        ['topic:eu:orders', 'orders'],
+        ['app:default:User:a:billing', 'User:a:billing'],
+        ['app:eu:User:alice:billing:v2', 'User:alice:billing:v2'],
+        ['unidentified:eu:User:alice', 'User:alice'],
+    ])('drops the kind and virtual cluster of the unknown id %s', (id, name) => {
+        expect(nodeName(id, { [ORDERS.id + '.other']: 'other' })).toBe(name);
+        expect(nodeName(id)).toBe(name);
+    });
+});
+
+describe('topicId', () => {
+    const namesake = application('p', 'payments', ['payments'], 'eu');
+    const payments = topic('payments', { virtualCluster: 'eu' });
+
+    it('is the id of the topic with that name, not of an application labelled so', () => {
+        expect(topicId([namesake, payments], 'payments')).toBe('topic:eu:payments');
+    });
+
+    it('takes the first of the topics with that name', () => {
+        expect(topicId([payments, topic('payments')], 'payments')).toBe(payments.id);
+    });
+
+    it('is undefined without such a topic', () => {
+        expect(topicId([namesake, ORDERS], 'payments')).toBeUndefined();
+    });
+});
+
 describe('principalOf', () => {
     it.each([
         [application('checkout', 'checkout-svc'), 'checkout'],
         [application('User:alice', 'billing:v2'), 'User:alice'],
-        [{ ...UNKNOWN, id: 'unidentified:User:alice', label: 'User:alice' }, 'User:alice'],
+        [application('User:alice', 'billing:v2', ['c'], 'eu'), 'User:alice'],
+        [{ ...UNKNOWN, id: 'unidentified:default:User:alice', label: 'User:alice' }, 'User:alice'],
+        [{ ...UNKNOWN, id: 'unidentified:eu:User:alice', label: 'User:alice', virtualCluster: 'eu' }, 'User:alice'],
+        [topic('payments', { virtualCluster: 'eu' }), ''],
         [ORDERS, ''],
     ])('reads the principal of $id', (node, principal) => {
         expect(principalOf(node)).toBe(principal);
@@ -115,6 +154,21 @@ describe('filterGraph', () => {
         expect(ids(filtered)).toEqual([ANALYTICS.id, EU_ORDERS.id, ORDERS.id].sort());
     });
 
+    it('matches a principal with a colon in another virtual cluster', () => {
+        // given
+        const payments = topic('payments', { virtualCluster: 'eu' });
+        const billing = application('User:alice', 'billing:v2', ['c'], 'eu');
+        const reads = edge('reads', payments.id, billing.id);
+        const drawn = toDrawnGraph(graph([...SCENARIO.nodes, payments, billing], [...SCENARIO.edges, reads]));
+
+        // when
+        const filtered = filterGraph(drawn, { principal: 'User:alice', inferred: true });
+
+        // then
+        expect(keysOf(filtered.edges)).toEqual(keysOf([reads]));
+        expect(ids(filtered)).toEqual([billing.id, payments.id].sort());
+    });
+
     it('applies principal and prefix together', () => {
         const filtered = filterGraph(all, { principal: 'billing', prefix: 'inv', inferred: true });
 
@@ -150,7 +204,7 @@ describe('nodeDetails', () => {
     });
 
     it('is null for a node that is not in the graph', () => {
-        expect(nodeDetails(drawn, 'topic:gone')).toBeNull();
+        expect(nodeDetails(drawn, 'topic:default:gone')).toBeNull();
     });
 });
 

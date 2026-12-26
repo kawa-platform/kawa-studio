@@ -28,4 +28,17 @@ describe('brokenBy', () => {
             'batch',
         ]);
     });
+
+    it('names ids the labels do not know without their kind and virtual cluster', () => {
+        const flows = topicFlows({
+            readers: [],
+            impact: {
+                readers: 1,
+                writers: 0,
+                downstream: [['app:eu:User:a:billing', 'topic:eu:invoices', 'unidentified:eu:User:b']],
+            },
+        });
+
+        expect(brokenBy(flows, {})).toEqual(['User:a:billing → invoices → User:b']);
+    });
 });

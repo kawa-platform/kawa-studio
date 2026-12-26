@@ -22,9 +22,10 @@ const on = computed(() => moduleState.value === 'on');
 const monthOn = computed(() => on.value && idle.value && chosen.value !== '30d');
 const clusterFilter = computed(() => cluster.value || undefined);
 
-const graph = useFlowGraph(computed(() => ({ window: chosen.value, cluster: clusterFilter.value })), on);
+const query = computed(() => ({ window: chosen.value, cluster: clusterFilter.value }));
+const graph = useFlowGraph(query, on);
 const month = useFlowGraph(computed(() => ({ window: '30d' as FlowWindow, cluster: clusterFilter.value })), monthOn);
-const summary = useFlowSummary(chosen, on);
+const summary = useFlowSummary(query, on);
 
 const drawn = computed<DrawnGraph>(() => (graph.data.value
     ? toDrawnGraph(graph.data.value, summary.data.value, monthOn.value ? month.data.value : undefined)

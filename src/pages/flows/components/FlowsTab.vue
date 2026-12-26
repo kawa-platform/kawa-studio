@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { ApiError } from '@/api/error';
 import type { FlowNodeEdgeView, FlowWindow } from '@/api/types';
-import { LARGE_GRAPH, nodeDetails, nodeName, toDrawnGraph } from '../lib/graph';
+import { LARGE_GRAPH, nodeDetails, nodeName, toDrawnGraph, topicId } from '../lib/graph';
 import { brokenBy, impactCounts } from '../lib/impact';
 import { neighbourhood } from '../lib/neighbourhood';
 import { formatRate } from '../lib/rates';
@@ -38,7 +38,9 @@ const drawn = computed(() => (graph.data.value ? toDrawnGraph(graph.data.value) 
 const labels = computed(() => Object.fromEntries((drawn.value?.nodes ?? []).map((n) => [n.id, n.label])));
 
 const hops = ref(1);
-const near = computed(() => (drawn.value ? neighbourhood(drawn.value, `topic:${props.topic}`, hops.value) : null));
+const near = computed(() => (drawn.value
+    ? neighbourhood(drawn.value, topicId(drawn.value.nodes, props.topic) ?? '', hops.value)
+    : null));
 
 const breaks = computed(() => (flows.data.value ? brokenBy(flows.data.value, labels.value) : []));
 const showAll = ref(false);
@@ -67,8 +69,8 @@ const tables = computed(() => [
 
 /// The topic a row's flow goes through, when that is not this one: a virtual topic on it.
 const via = ({ edge }: FlowNodeEdgeView): string | null => {
-    const id = edge.kind === 'writes' ? edge.to : edge.from;
-    return id === `topic:${props.topic}` ? null : nodeName(id, labels.value);
+    const name = nodeName(edge.kind === 'writes' ? edge.to : edge.from, labels.value);
+    return name === props.topic ? null : name;
 };
 </script>
 

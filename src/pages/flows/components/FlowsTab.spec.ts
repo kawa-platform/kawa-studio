@@ -5,7 +5,7 @@ import type { FlowGraphView, TopicFlowsView } from '@/api/types';
 import FlowsTab from './FlowsTab.vue';
 import type { DrawnGraph } from '../lib/graph';
 import {
-    ANALYTICS, application, BILLING, CHECKOUT, edge, EMAIL, graph, INVOICES, ORDERS, SCENARIO, topicFlows,
+    ANALYTICS, application, BILLING, CHECKOUT, edge, EMAIL, graph, INVOICES, ORDERS, SCENARIO, topic, topicFlows,
 } from '../lib/graph.fixtures';
 
 interface Call {
@@ -70,8 +70,8 @@ async function settle() {
     await flushPromises();
 }
 
-async function mountTab() {
-    const wrapper = mount(FlowsTab, { props: { topic: 'orders' }, global: { stubs: { RouterLink: true } } });
+async function mountTab(topic = 'orders') {
+    const wrapper = mount(FlowsTab, { props: { topic }, global: { stubs: { RouterLink: true } } });
     await settle();
     return wrapper;
 }
@@ -131,6 +131,32 @@ describe('FlowsTab', () => {
         expect(unknown).toContain('no group');
     });
 
+    it('starts at the topic of that name in its virtual cluster, not at an application labelled so', async () => {
+        // given
+        const eu = { virtualCluster: 'eu' };
+        const [payments, ledger] = [topic('payments', eu), topic('ledger', eu)];
+        // Labelled like the topic, listed first, and writing somewhere else.
+        const namesake = application('User:a', 'payments', ['c'], 'eu');
+        const billing = application('User:b', 'billing', ['c'], 'eu');
+        const reads = edge('reads', payments.id, billing.id, { group: 'billing' });
+        mocks.state.graph = graph(
+            [namesake, payments, ledger, billing], [edge('writes', namesake.id, ledger.id), reads]);
+        mocks.state.flows = topicFlows({
+            topic: 'payments',
+            writers: [],
+            readers: [{ node: billing, edge: reads }],
+            impact: { readers: 1, writers: 0, downstream: [] },
+        });
+
+        // when
+        const wrapper = await mountTab('payments');
+
+        // then
+        expect(nodeIds(wrapper).sort()).toEqual([payments.id, billing.id].sort());
+        expect(texts(wrapper, '[data-breaks]')).toEqual(['billing']);
+        expect(texts(wrapper, '[data-reader]')[0]).not.toContain('via ');
+    });
+
     it('tells the impact and what deleting the topic breaks', async () => {
         const wrapper = await mountTab();
 
@@ -142,7 +168,7 @@ describe('FlowsTab', () => {
     });
 
     it('lists the first 10 broken lines until all are asked for', async () => {
-        const downstream = Array.from({ length: 12 }, (_, i) => [BILLING.id, `topic:t${i}`]);
+        const downstream = Array.from({ length: 12 }, (_, i) => [BILLING.id, `topic:default:t${i}`]);
         mocks.state.flows = topicFlows({
             readers: topicFlows().readers.slice(0, 1),
             impact: { readers: 1, writers: 1, downstream },
@@ -218,6 +244,10 @@ describe('FlowsTab', () => {
         expect(wrapper.find('[data-canvas]').exists()).toBe(false);
         expect(texts(wrapper, '[data-warning]')).toEqual(warnings);
         expect(texts(wrapper, '[data-breaks]')[0]).toBe('billing:billing → invoices → email:email-svc');
+        // Without the graph's ids, the topic itself is still not named as a detour.
+        expect(texts(wrapper, '[data-writer]')[0]).not.toContain('via ');
+        expect(texts(wrapper, '[data-reader]').filter((row) => row.includes('via '))).toEqual(
+            [expect.stringContaining('via eu.orders')]);
     });
 
     it('draws one hop in bytes and expands until there is nothing more', async () => {
