@@ -4,6 +4,7 @@ import AppSwitch from '@/components/AppSwitch.vue';
 import { ApiError } from '@/api/error';
 import AppToast from '@/components/AppToast.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import RetentionField from '@/pages/flows/components/RetentionField.vue';
 import { toModuleCards, type ModuleCard } from './lib/modules';
 import { useModules, useUpdateModule } from './queries';
 
@@ -155,6 +156,10 @@ const confirmToggle = async (): Promise<void> => {
                             </RouterLink>
                         </dd>
                     </div>
+                    <div v-if="module.id === 'data-flows'" class="gate">
+                        <dt><i class="ph-duotone ph-clock-counter-clockwise" />Retention</dt>
+                        <dd><RetentionField /></dd>
+                    </div>
                     <div v-if="module.connectUrl" class="gate">
                         <dt><i class="ph-duotone ph-link" />Connect URL</dt>
                         <dd class="mono connect-url">{{ module.connectUrl }}</dd>
@@ -191,7 +196,10 @@ const confirmToggle = async (): Promise<void> => {
                     <i class="ph-duotone ph-browser" />
                     <span class="effect-what">Studio</span>
                     <span class="effect-change" :class="{ 'effect-off': turningOff }">{{ turningOff ? 'Marked off' : 'Active' }}</span>
-                    <span>
+                    <span v-if="turningOff && target.whileOff">
+                        {{ target.pages.map((page) => page.label).join(', ') }}. {{ target.whileOff }}
+                    </span>
+                    <span v-else>
                         {{ target.pages.map((page) => page.label).join(', ') }}
                         {{ turningOff ? 'stay editable, but changes have no effect until it is enabled again' : 'take effect again' }}
                     </span>

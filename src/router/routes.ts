@@ -7,6 +7,8 @@ export const routes: RouteRecordRaw[] = [
     { path: '/topics', name: 'topics', component: () => import('../pages/topics/TopicsPage.vue'), meta: { crumb: 'Topics', module: 'virtual-topics' } },
     { path: '/topics/new', name: 'topic-new', component: () => import('../pages/topics/NewTopicPage.vue'), meta: { crumb: 'New topic', module: 'virtual-topics' } },
     { path: '/topics/:name/edit', name: 'topic-edit', component: () => import('../pages/topics/NewTopicPage.vue'), meta: { crumb: 'Edit topic', module: 'virtual-topics' } },
+    { path: '/flows', name: 'flows', component: () => import('../pages/flows/FlowsPage.vue'), meta: { crumb: 'Data flows', module: 'data-flows' } },
+    { path: '/flows/lineage', name: 'flows-lineage', component: () => import('../pages/flows/LineagePage.vue'), meta: { crumb: 'Lineage', module: 'data-flows' } },
     { path: '/clusters', name: 'clusters', component: () => import('../pages/clusters/ClustersPage.vue'), meta: { crumb: 'Clusters' } },
     { path: '/virtualization/new', redirect: '/clusters/new' },
     { path: '/publish', name: 'publish', component: () => import('../pages/publish/PublishPage.vue'), meta: { crumb: 'Publish' } },

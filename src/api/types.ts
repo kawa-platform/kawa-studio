@@ -479,6 +479,95 @@ export interface UpdateModuleRequest {
     enabled: boolean;
 }
 
+// ── Data flows (admin server, /flows) ———————————————————————
+
+/// Only flows seen this recently are returned; rates do not depend on it.
+export type FlowWindow = '15m' | '1h' | '24h' | '7d' | '30d';
+
+export interface FlowIdentityView {
+    principal: string;
+    clientId: string;
+}
+
+export interface FlowNodeView {
+    id: string;
+    kind: 'application' | 'topic';
+    label: string;
+    virtualCluster: string;
+    /// Topics only; `physical` is the node id of the physical topic behind a virtual one.
+    virtual?: boolean;
+    physical?: string;
+    /// Applications only.
+    unidentified?: boolean;
+    identities?: FlowIdentityView[];
+}
+
+export interface FlowEdgeView {
+    from: string;
+    to: string;
+    kind: 'writes' | 'reads' | 'lineage';
+    recordsPerSec: number;
+    bytesPerSec: number;
+    firstSeen?: string;
+    lastSeen?: string;
+    group?: string;
+    /// Lineage only, as is `via`: the node id of the application that carries the data over.
+    basis?: 'transaction' | 'inferred';
+    via?: string;
+}
+
+/// GET /flows/graph
+export interface FlowGraphView {
+    window: string;
+    generatedAt: string;
+    warnings: string[];
+    nodes: FlowNodeView[];
+    edges: FlowEdgeView[];
+}
+
+/// GET /flows/summary. The topic lists hold node ids, such as `topic:orders`.
+export interface FlowSummaryView {
+    window: string;
+    generatedAt: string;
+    warnings: string[];
+    topFlows: FlowEdgeView[];
+    unidentifiedClients: { node: FlowNodeView; edges: FlowEdgeView[] }[];
+    topicsWithoutReader: string[];
+    topicsWithoutWriter: string[];
+}
+
+export interface FlowNodeEdgeView {
+    node: FlowNodeView;
+    edge: FlowEdgeView;
+}
+
+/// The gateway's counts of distinct applications, and the chains of node ids a change reaches.
+export interface FlowImpactView {
+    readers: number;
+    writers: number;
+    downstream: string[][];
+}
+
+/// GET /topics/{name}/flows
+export interface TopicFlowsView {
+    topic: string;
+    window: string;
+    generatedAt: string;
+    warnings: string[];
+    writers: FlowNodeEdgeView[];
+    readers: FlowNodeEdgeView[];
+    impact: FlowImpactView;
+}
+
+/// GET and PUT /flows/settings: how long a flow is remembered, such as `30d`, `12h` or `45m`.
+export interface FlowSettingsView {
+    retention: string;
+}
+
+export interface UpdateFlowSettingsRequest {
+    retention: string;
+}
+
 // ── OAuth clients (admin server, /admin/oauth-clients) ——————————————————
 // Pre-registered public PKCE clients of the gateway's built-in authorization server, e.g. MCP
 // tools. They have no secret.

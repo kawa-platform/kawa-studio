@@ -7,6 +7,8 @@ import type {
     GroupConfig, GroupConfigPatch, GroupView, PublishRequest, PublishResult, RoleConfig, RoleView,
     SchemaDetail, SchemaListing, Topic, TopicType, ClientConfigPatch, Clusters, UpdateAdminUserRequest,
     VirtualTopicConfig, VirtualTopicPatch, ModuleView, UpdateModuleRequest,
+    FlowSettingsView, UpdateFlowSettingsRequest,
+    FlowGraphView, FlowSummaryView, FlowWindow, TopicFlowsView,
     OAuthClientConfigView, OAuthClientRequest,
 } from './types';
 
@@ -60,6 +62,17 @@ export interface KawaApi {
 
     listModules(): Promise<ModuleView[]>;
     updateModule(id: string, request: UpdateModuleRequest): Promise<ModuleView>;
+
+    /** Who writes and reads what. Both fail with a 404 while the data-flows module is off. */
+    getFlowGraph(query: { window: FlowWindow; cluster?: string }): Promise<FlowGraphView>;
+    getFlowSummary(window: FlowWindow): Promise<FlowSummaryView>;
+
+    /** One topic's writers, readers and impact; `hops` bounds the downstream chains. */
+    getTopicFlows(name: string, query: { window: FlowWindow; hops: number }): Promise<TopicFlowsView>;
+
+    /** Settings of the data-flows module, readable and writable also while it is off. */
+    getFlowSettings(): Promise<FlowSettingsView>;
+    updateFlowSettings(request: UpdateFlowSettingsRequest): Promise<FlowSettingsView>;
 
     /** OAuth clients of the built-in authorization server; PUT is a full replace. */
     listOAuthClients(): Promise<OAuthClientConfigView[]>;

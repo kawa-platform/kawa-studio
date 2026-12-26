@@ -14,6 +14,9 @@ export interface ModuleRef {
     docs?: string;
     /// Shown on the card when switching the module off has consequences beyond its own features.
     caution?: string;
+    /// What happens while the module is off, for a module whose pages do not stay editable then. Replaces
+    /// the usual "still editable" wording in the switch-off dialog and the disabled banner.
+    whileOff?: string;
 }
 
 /// The modules this Studio version describes, keyed by the gateway's stable module identifier.
@@ -51,6 +54,14 @@ export const MODULE_REFS: Readonly<Record<string, ModuleRef>> = {
         kafka: 'Nothing; agents connect to the admin port, not the Kafka path',
         pages: [{ label: 'OAuth clients', to: '/oauth-clients' }],
         docs: 'https://kawa-platform.github.io/kawa-docs/docs/modules/mcp',
+    },
+    'data-flows': {
+        name: 'Data flows',
+        icon: 'ph-flow-arrow',
+        description: 'Draws which applications write to and read from which topics, and where the data ends up.',
+        kafka: 'Counts records and bytes per application and topic; never changes a request',
+        pages: [{ label: 'Topology', to: '/flows' }, { label: 'Lineage', to: '/flows/lineage' }],
+        whileOff: 'Nothing is recorded or shown until the module is enabled.',
     },
 };
 

@@ -11,5 +11,9 @@ export const keys = {
     governance: () => ['governance'] as const,
     adminUsers: () => ['admin-users'] as const,
     modules: () => ['modules'] as const,
+    flowGraph: (window: string, cluster?: string) => ['flows', 'graph', window, cluster ?? null] as const,
+    flowSummary: (window: string) => ['flows', 'summary', window] as const,
+    topicFlows: (name: string, window: string) => ['flows', 'topic', name, window] as const,
+    flowSettings: () => ['flows', 'settings'] as const,
     oauthClients: () => ['oauth-clients'] as const,
 };
