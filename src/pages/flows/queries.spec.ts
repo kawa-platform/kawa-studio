@@ -82,7 +82,7 @@ describe('flow graph and summary queries', () => {
         const enabled = ref(false);
         run(() => {
             useFlowGraph({ window: '1h' }, enabled);
-            useFlowSummary('1h', enabled);
+            useFlowSummary({ window: '1h' }, enabled);
         });
         await vi.advanceTimersByTimeAsync(0);
         expect(mocks.getFlowGraph).not.toHaveBeenCalled();
@@ -113,13 +113,28 @@ describe('flow graph and summary queries', () => {
         expect(client.getQueryData(keys.flowGraph('7d', 'eu'))).toBeDefined();
     });
 
+    it('reads the summary again when the window or cluster changes', async () => {
+        const query = ref<{ window: FlowWindow; cluster?: string }>({ window: '7d' });
+        run(() => void useFlowSummary(query, true));
+        await vi.advanceTimersByTimeAsync(0);
+
+        query.value = { window: '7d', cluster: 'eu' };
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(mocks.getFlowSummary).toHaveBeenCalledTimes(2);
+        expect(mocks.getFlowSummary).toHaveBeenLastCalledWith({ window: '7d', cluster: 'eu' });
+        expect(client.getQueryCache().find({ queryKey: keys.flowSummary('7d', 'eu'), exact: true })).toBeDefined();
+        expect(client.getQueryCache().find({ queryKey: keys.flowSummary('7d'), exact: true })).toBeDefined();
+        expect(keys.flowSummary('7d', 'eu')).not.toEqual(keys.flowSummary('7d'));
+    });
+
     it('does not retry a 404', async () => {
         mocks.getFlowGraph.mockRejectedValue(new ApiError('404', 'not found'));
         mocks.getFlowSummary.mockRejectedValue(new ApiError('404', 'not found'));
 
         run(() => {
             useFlowGraph({ window: '1h' }, true);
-            useFlowSummary('1h', true);
+            useFlowSummary({ window: '1h' }, true);
         });
         await vi.advanceTimersByTimeAsync(1_000);
 

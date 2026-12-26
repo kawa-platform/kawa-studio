@@ -474,9 +474,19 @@ describe('data flows graph and summary', () => {
     it('reads the summary of a window', async () => {
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({}));
 
-        await fetchApi.getFlowSummary('24h');
+        await fetchApi.getFlowSummary({ window: '24h' });
 
         expect(fetchMock).toHaveBeenCalledWith(`${ADMIN}/flows/summary?window=24h`, expect.anything());
+    });
+
+    it('asks for the summary of one cluster, URL-encoded', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({}));
+
+        await fetchApi.getFlowSummary({ window: '7d', cluster: 'eu&west' });
+
+        const url = new URL(fetchMock.mock.calls[0]![0] as string);
+        expect(url.origin + url.pathname).toBe(`${ADMIN}/flows/summary`);
+        expect([...url.searchParams]).toEqual([['window', '7d'], ['cluster', 'eu&west']]);
     });
 });
 

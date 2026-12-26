@@ -26,9 +26,9 @@ export function edgeKey(edge: FlowEdgeView): string {
     return JSON.stringify([edge.from, edge.to, edge.kind, edge.group ?? null, edge.via ?? null]);
 }
 
-/// The name to show for a node id: its label when known, else the id without its prefix.
+/// The name to show for a node id: its label when known, else the id without its kind and virtual cluster.
 export function nodeName(id: string, labels: Readonly<Record<string, string>> = {}): string {
-    return labels[id] ?? id.replace(/^(topic|app|unidentified):/, '');
+    return labels[id] ?? id.replace(/^(topic|app|unidentified):[^:]*:/, '');
 }
 
 export function toDrawnGraph(current: FlowGraphView, summary?: FlowSummaryView, month?: FlowGraphView): DrawnGraph {
@@ -58,12 +58,17 @@ export function toDrawnGraph(current: FlowGraphView, summary?: FlowSummaryView, 
     };
 }
 
-/// Ids are `app:<principal>:<label>` and `unidentified:<principal>`, and both parts may contain a `:`,
-/// so the label says where the principal ends.
+/// Ids are `app:<virtual cluster>:<principal>:<label>` and `unidentified:<virtual cluster>:<principal>`. A
+/// principal and a label may contain a `:`, so the label says where the principal ends.
 export function principalOf(node: FlowNodeView): string {
-    if (node.id.startsWith('app:')) return node.id.slice('app:'.length, -(node.label.length + 1));
-    if (node.id.startsWith('unidentified:')) return node.id.slice('unidentified:'.length);
-    return '';
+    if (node.kind === 'topic') return '';
+    const principal = node.id.slice(`${node.unidentified ? 'unidentified' : 'app'}:${node.virtualCluster}:`.length);
+    return node.unidentified ? principal : principal.slice(0, -(node.label.length + 1));
+}
+
+/// A topic is asked for by name, but drawn and walked by id. A name in several virtual clusters gives the first.
+export function topicId(nodes: readonly FlowNodeView[], name: string): string | undefined {
+    return nodes.find((n) => n.kind === 'topic' && n.label === name)?.id;
 }
 
 export function filterGraph(

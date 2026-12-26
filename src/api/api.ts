@@ -66,7 +66,7 @@ export interface KawaApi {
 
     /** Who writes and reads what. Both fail with a 404 while the data-flows module is off. */
     getFlowGraph(query: { window: FlowWindow; cluster?: string }): Promise<FlowGraphView>;
-    getFlowSummary(window: FlowWindow): Promise<FlowSummaryView>;
+    getFlowSummary(query: { window: FlowWindow; cluster?: string }): Promise<FlowSummaryView>;
 
     /** One topic's writers, readers and impact; `hops` bounds the downstream chains. */
     getTopicFlows(name: string, query: { window: FlowWindow; hops: number }): Promise<TopicFlowsView>;

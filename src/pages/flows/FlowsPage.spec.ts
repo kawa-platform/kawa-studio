@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { ApiError } from '@/api/error';
-import type { FlowGraphView, FlowSummaryView, FlowWindow } from '@/api/types';
+import type { FlowGraphView, FlowSummaryView } from '@/api/types';
 import FlowsPage from './FlowsPage.vue';
 import type { DrawnGraph } from './lib/graph';
 import {
@@ -56,8 +56,8 @@ vi.mock('./queries', async () => {
             return result(call.enabled, () => (month ? mocks.state.month : mocks.state.graph),
                 () => (month ? null : mocks.state.error));
         },
-        useFlowSummary: (window: unknown, enabled: unknown) => {
-            const call = { query: () => toValue(window) as FlowWindow, enabled: () => toValue(enabled) as boolean };
+        useFlowSummary: (query: unknown, enabled: unknown) => {
+            const call = { query: () => toValue(query), enabled: () => toValue(enabled) as boolean };
             mocks.summaryCalls.push(call);
             return result(call.enabled, () => mocks.state.summary, () => mocks.state.summaryError);
         },
@@ -144,7 +144,7 @@ describe('FlowsPage', () => {
         expect(main().query()).toMatchObject({ window: '1h' });
         expect(main().enabled()).toBe(true);
         expect(month().enabled()).toBe(false);
-        expect(mocks.summaryCalls[0]!.query()).toBe('1h');
+        expect(mocks.summaryCalls[0]!.query()).toEqual({ window: '1h' });
         expect(mocks.summaryCalls[0]!.enabled()).toBe(true);
     });
 
@@ -159,7 +159,7 @@ describe('FlowsPage', () => {
         await choose(wrapper, 'Unit', 'records');
 
         expect(main().query()).toMatchObject({ window: '24h' });
-        expect(mocks.summaryCalls[0]!.query()).toBe('24h');
+        expect(mocks.summaryCalls[0]!.query()).toEqual({ window: '24h' });
         expect(canvas(wrapper).props('unit')).toBe('records');
     });
 
@@ -189,11 +189,19 @@ describe('FlowsPage', () => {
         expect((await mountPage()).find('[aria-label="Virtual cluster"]').exists()).toBe(false);
 
         mocks.graphCalls.length = 0;
+        mocks.summaryCalls.length = 0;
         mocks.state.graph = graph([ORDERS, topic('payments', { virtualCluster: 'eu' })], []);
         const wrapper = await mountPage();
         await choose(wrapper, 'Virtual cluster', 'eu');
 
         expect(main().query()).toMatchObject({ window: '1h', cluster: 'eu' });
+        expect(mocks.summaryCalls[0]!.query()).toEqual({ window: '1h', cluster: 'eu' });
+    });
+
+    it.each(['topology', 'lists'])('asks for the summary of the cluster in the URL on the %s', async (view) => {
+        await mountPage(`/flows?view=${view}&cluster=eu`);
+
+        expect(mocks.summaryCalls[0]!.query()).toEqual({ window: '1h', cluster: 'eu' });
     });
 
     it('keeps the virtual cluster control while a cluster is chosen', async () => {
@@ -447,14 +455,24 @@ describe('FlowsPage views and focus', () => {
     });
 
     it('says that the focused node is not in the window', async () => {
-        const wrapper = await mountPage('/flows?focus=topic:gone&window=15m');
+        const wrapper = await mountPage('/flows?focus=topic:default:gone&window=15m');
 
         const missing = wrapper.get('[data-state="missing"]').text();
         expect(missing).toContain('gone');
-        expect(missing).not.toContain('topic:gone');
+        expect(missing).not.toContain('topic:');
+        expect(missing).not.toContain('default');
         expect(missing).toContain('15m');
         expect(shown(wrapper)).toEqual([]);
         expect(has(wrapper, 'button[data-unfocus]')).toBe(true);
+    });
+
+    it('names a missing application of another virtual cluster by principal and label', async () => {
+        const wrapper = await mountPage('/flows?focus=app:eu:User:a:billing');
+
+        const missing = wrapper.get('[data-state="missing"]').text();
+        expect(missing).toContain('User:a:billing');
+        expect(missing).not.toContain('app:');
+        expect(missing).not.toContain('eu:');
     });
 
     it('limits the neighbourhood, not the whole graph, to what is drawn unasked', async () => {

@@ -5,15 +5,18 @@ export const FIRST_SEEN = '2026-12-20T08:00:00Z';
 export const LAST_SEEN = '2026-12-25T10:00:00Z';
 
 export function topic(name: string, extra: Partial<FlowNodeView> = {}): FlowNodeView {
-    return { id: `topic:${name}`, kind: 'topic', label: name, virtualCluster: 'default', ...extra };
+    const { virtualCluster = 'default' } = extra;
+    return { id: `topic:${virtualCluster}:${name}`, kind: 'topic', label: name, virtualCluster, ...extra };
 }
 
-export function application(principal: string, label: string, clientIds: string[] = [label]): FlowNodeView {
+export function application(
+    principal: string, label: string, clientIds: string[] = [label], virtualCluster = 'default',
+): FlowNodeView {
     return {
-        id: `app:${principal}:${label}`,
+        id: `app:${virtualCluster}:${principal}:${label}`,
         kind: 'application',
         label,
-        virtualCluster: 'default',
+        virtualCluster,
         unidentified: false,
         identities: clientIds.map((clientId) => ({ principal, clientId })),
     };
@@ -26,7 +29,7 @@ export function edge(
 }
 
 export const ORDERS = topic('orders', { virtual: false });
-export const EU_ORDERS = topic('eu.orders', { virtual: true, physical: 'topic:orders' });
+export const EU_ORDERS = topic('eu.orders', { virtual: true, physical: ORDERS.id });
 export const INVOICES = topic('invoices', { virtual: false });
 export const ORDERS_V1 = topic('orders-v1', { virtual: false });
 export const CHECKOUT = application('checkout', 'checkout-svc', ['checkout-svc-1', 'checkout-svc-2']);
@@ -35,7 +38,7 @@ export const EMAIL = application('email', 'email-svc');
 export const ANALYTICS = application('analytics', 'analytics');
 export const LEGACY = application('batch', 'legacy-job');
 export const UNKNOWN: FlowNodeView = {
-    id: 'unidentified:batch',
+    id: 'unidentified:default:batch',
     kind: 'application',
     label: 'batch',
     virtualCluster: 'default',

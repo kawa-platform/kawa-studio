@@ -48,7 +48,7 @@ describe('useFlowView', () => {
 
     it('replaces the URL, keeping other keys and leaving defaults out', async () => {
         // given
-        const { router, set } = await viewAt('/flows?focus=topic:orders');
+        const { router, set } = await viewAt('/flows?focus=topic:default:orders');
         const replace = vi.spyOn(router, 'replace');
         const push = vi.spyOn(router, 'push');
 
@@ -59,7 +59,7 @@ describe('useFlowView', () => {
 
         // then
         expect(router.currentRoute.value.query).toEqual({
-            focus: 'topic:orders', window: '24h', inferred: 'false', idle: 'true',
+            focus: 'topic:default:orders', window: '24h', inferred: 'false', idle: 'true',
         });
         expect(replace).toHaveBeenCalled();
         expect(push).not.toHaveBeenCalled();
@@ -68,7 +68,7 @@ describe('useFlowView', () => {
         await set('window', '1h');
         await set('inferred', true);
         await set('idle', false);
-        expect(router.currentRoute.value.query).toEqual({ focus: 'topic:orders' });
+        expect(router.currentRoute.value.query).toEqual({ focus: 'topic:default:orders' });
     });
 
     it('writes the starting topic to the URL and leaves an empty one out', async () => {
@@ -82,9 +82,9 @@ describe('useFlowView', () => {
     });
 
     it('reads the view, focus and hops from the URL', async () => {
-        const { view } = await viewAt('/flows?view=lists&focus=topic:orders&hops=3');
+        const { view } = await viewAt('/flows?view=lists&focus=topic:default:orders&hops=3');
 
-        expect(values(view)).toMatchObject({ view: 'lists', focus: 'topic:orders', hops: 3 });
+        expect(values(view)).toMatchObject({ view: 'lists', focus: 'topic:default:orders', hops: 3 });
     });
 
     it.each(['0', '-2', '1.5', 'many'])('reads an unknown view as not chosen and %s hops as 1', async (hops) => {
@@ -94,16 +94,16 @@ describe('useFlowView', () => {
     });
 
     it.each([
-        ['open', { window: '7d', view: 'lists', focus: 'topic:orders' }],
+        ['open', { window: '7d', view: 'lists', focus: 'topic:default:orders' }],
         ['leave', { window: '7d', view: 'lists' }],
     ] as const)('adds one history entry on %s, so that back returns', async (action, query) => {
         // given
-        const before = { window: '7d', view: 'lists', focus: 'topic:a', hops: '3' };
-        const { view, router } = await viewAt('/flows?window=7d&view=lists&focus=topic:a&hops=3');
+        const before = { window: '7d', view: 'lists', focus: 'topic:default:a', hops: '3' };
+        const { view, router } = await viewAt('/flows?window=7d&view=lists&focus=topic:default:a&hops=3');
         const push = vi.spyOn(router, 'push');
 
         // when
-        if (action === 'open') view.open('topic:orders');
+        if (action === 'open') view.open('topic:default:orders');
         else view.leave();
         await flushPromises();
 

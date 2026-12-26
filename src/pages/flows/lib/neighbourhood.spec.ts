@@ -88,6 +88,6 @@ describe('neighbourhood', () => {
     });
 
     it('is empty for an unknown id', () => {
-        expect(walk('topic:gone', 3)).toEqual({ nodes: [], edges: [], more: false });
+        expect(walk('topic:default:gone', 3)).toEqual({ nodes: [], edges: [], more: false });
     });
 });

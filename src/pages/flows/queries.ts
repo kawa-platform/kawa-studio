@@ -26,11 +26,14 @@ export function useFlowGraph(
     });
 }
 
-export function useFlowSummary(window: MaybeRefOrGetter<FlowWindow>, enabled: MaybeRefOrGetter<boolean>) {
+export function useFlowSummary(
+    query: MaybeRefOrGetter<{ window: FlowWindow; cluster?: string }>,
+    enabled: MaybeRefOrGetter<boolean>,
+) {
     const api = useApi();
     return useQuery<FlowSummaryView>({
-        queryKey: computed(() => keys.flowSummary(toValue(window))),
-        queryFn: () => api.getFlowSummary(toValue(window)),
+        queryKey: computed(() => keys.flowSummary(toValue(query).window, toValue(query).cluster)),
+        queryFn: () => api.getFlowSummary(toValue(query)),
         enabled: computed(() => toValue(enabled)),
         refetchInterval: REFETCH_MS,
         retry,
