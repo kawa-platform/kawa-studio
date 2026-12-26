@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui';
 import type { Topic } from '@/api/types';
 import ManagedBadge from '@/components/ManagedBadge.vue';
 import { managedTitle } from '@/lib/managed';
 import { childrenOf, formatBytes, formatCount } from '@/lib/topics';
+import { useModuleState } from '@/pages/modules/queries';
 import { deliveredFormat, describeFormat, describeStep, outputFromConfig } from '../lib/transformations';
 import FilterBadge from './FilterBadge.vue';
 import TopicTypeTag from './TopicTypeTag.vue';
+
+/// Loaded on demand: only a gateway with data flows needs it.
+const FlowsTab = defineAsyncComponent(() => import('@/pages/flows/components/FlowsTab.vue'));
 
 const open = defineModel<boolean>('open', { required: true });
 
@@ -60,6 +64,12 @@ const transformations = computed(() => {
     };
 });
 
+const moduleState = useModuleState('data-flows');
+const flowsOn = computed(() => moduleState.value === 'on');
+const tab = ref('details');
+const wide = computed(() => flowsOn.value && tab.value === 'flows');
+watch([open, () => props.topic?.name, () => props.topic?.type], () => { tab.value = 'details'; });
+
 const jumpToPhysical = (): void => {
     if (target.value) emit('openTopic', target.value);
 };
@@ -69,7 +79,7 @@ const jumpToPhysical = (): void => {
     <DialogRoot v-model:open="open">
         <DialogPortal>
             <DialogOverlay class="overlay drawer-overlay" />
-            <DialogContent v-if="topic" class="drawer">
+            <DialogContent v-if="topic" class="drawer" :data-wide="wide ? '' : undefined">
                 <div class="head">
                     <div class="head-text">
                         <div class="head-tags">
@@ -85,66 +95,77 @@ const jumpToPhysical = (): void => {
                     </DialogClose>
                 </div>
 
-                <div class="body">
-                    <template v-if="topic.type === 'virtual'">
-                        <section>
-                            <h6>Mapping</h6>
-                            <div class="map mono">
-                                <span>{{ topic.name }}</span>
-                                <i class="ph-duotone ph-arrow-right" />
-                                <button class="link" @click="jumpToPhysical">{{ topic.physicalTopic }}</button>
-                            </div>
-                            <p class="note">
-                                Defined in virtualTopics. Clients see the virtual name; the gateway rewrites it on
-                                every request.
-                            </p>
-                        </section>
+                <TabsRoot v-model="tab">
+                    <TabsList v-if="flowsOn" class="seg tabs" aria-label="Topic">
+                        <TabsTrigger value="details" class="seg-opt">Details</TabsTrigger>
+                        <TabsTrigger value="flows" class="seg-opt">Flows</TabsTrigger>
+                    </TabsList>
+
+                    <component :is="flowsOn ? TabsContent : 'div'" v-bind="flowsOn ? { value: 'details' } : {}" class="body">
+                        <template v-if="topic.type === 'virtual'">
+                            <section>
+                                <h6>Mapping</h6>
+                                <div class="map mono">
+                                    <span>{{ topic.name }}</span>
+                                    <i class="ph-duotone ph-arrow-right" />
+                                    <button class="link" @click="jumpToPhysical">{{ topic.physicalTopic }}</button>
+                                </div>
+                                <p class="note">
+                                    Defined in virtualTopics. Clients see the virtual name; the gateway rewrites it on
+                                    every request.
+                                </p>
+                            </section>
+
+                            <section>
+                                <h6>Filter</h6>
+                                <FilterBadge :filter="topic.filter" long />
+                                <pre class="pre expr">{{ topic.filter?.expression ?? 'All records pass through unfiltered.' }}</pre>
+                            </section>
+
+                            <section v-if="transformations" data-transformations>
+                                <h6>Transformations</h6>
+                                <p class="note mono">
+                                    {{ describeFormat(topic.valueFormat ?? null) }}
+                                    <i class="ph-duotone ph-arrow-right" />
+                                    {{ describeFormat(transformations.output) }}
+                                </p>
+                                <ol v-if="transformations.steps.length" class="pre expr steps">
+                                    <li v-for="(step, index) in transformations.steps" :key="index">{{ describeStep(step) }}</li>
+                                </ol>
+                            </section>
+                        </template>
 
                         <section>
-                            <h6>Filter</h6>
-                            <FilterBadge :filter="topic.filter" long />
-                            <pre class="pre expr">{{ topic.filter?.expression ?? 'All records pass through unfiltered.' }}</pre>
+                            <h6>Metadata</h6>
+                            <table class="table">
+                                <tbody>
+                                    <tr v-for="row in meta" :key="row.k">
+                                        <td class="meta-key">{{ row.k }}</td>
+                                        <td class="mono meta-val">{{ row.v }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </section>
 
-                        <section v-if="transformations" data-transformations>
-                            <h6>Transformations</h6>
-                            <p class="note mono">
-                                {{ describeFormat(topic.valueFormat ?? null) }}
-                                <i class="ph-duotone ph-arrow-right" />
-                                {{ describeFormat(transformations.output) }}
-                            </p>
-                            <ol v-if="transformations.steps.length" class="pre expr steps">
-                                <li v-for="(step, index) in transformations.steps" :key="index">{{ describeStep(step) }}</li>
-                            </ol>
+
+                        <section v-if="topic.type === 'virtual'" class="danger-zone">
+                            <button
+                                type="button"
+                                class="btn btn-secondary btn-danger"
+                                :disabled="!!topic.managedBy"
+                                :title="managedTitle(topic.managedBy)"
+                                @click="emit('deleteTopic', topic)"
+                            >
+                                <i class="ph-duotone ph-trash" />
+                                Delete virtual topic
+                            </button>
                         </section>
-                    </template>
+                    </component>
 
-                    <section>
-                        <h6>Metadata</h6>
-                        <table class="table">
-                            <tbody>
-                                <tr v-for="row in meta" :key="row.k">
-                                    <td class="meta-key">{{ row.k }}</td>
-                                    <td class="mono meta-val">{{ row.v }}</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </section>
-
-
-                    <section v-if="topic.type === 'virtual'" class="danger-zone">
-                        <button
-                            type="button"
-                            class="btn btn-secondary btn-danger"
-                            :disabled="!!topic.managedBy"
-                            :title="managedTitle(topic.managedBy)"
-                            @click="emit('deleteTopic', topic)"
-                        >
-                            <i class="ph-duotone ph-trash" />
-                            Delete virtual topic
-                        </button>
-                    </section>
-                </div>
+                    <TabsContent v-if="flowsOn" value="flows" class="body">
+                        <FlowsTab :topic="topic.name" />
+                    </TabsContent>
+                </TabsRoot>
             </DialogContent>
         </DialogPortal>
     </DialogRoot>
@@ -173,6 +194,8 @@ const jumpToPhysical = (): void => {
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .body { padding: 22px 26px 60px; }
+.tabs { margin: 16px 26px 0; }
+:global(.drawer[data-wide]) { width: min(900px, calc(100vw - 24px)); }
 section { margin-bottom: 24px; }
 h6 { margin: 0 0 8px; color: var(--brand-text); }
 

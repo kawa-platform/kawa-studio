@@ -30,7 +30,7 @@ const ConfirmDialogStub = {
 
 function mountPage() {
     return mount(ModulesPage, {
-        global: { stubs: { ConfirmDialog: ConfirmDialogStub, AppToast: true, RouterLink: true } },
+        global: { stubs: { ConfirmDialog: ConfirmDialogStub, AppToast: true, RouterLink: true, RetentionField: true } },
     });
 }
 
@@ -181,6 +181,48 @@ describe('ModulesPage', () => {
             await wrapper.get('.confirm-dialog .confirm').trigger('click');
             await flushPromises();
             expect(mocks.updateModule).toHaveBeenCalledWith({ id: 'mcp', body: { enabled: false } });
+        });
+    });
+
+    describe('Data flows card', () => {
+        const WHILE_OFF = 'Nothing is recorded or shown until the module is enabled.';
+        const KEPT_EDITABLE = 'stay editable, but changes have no effect until it is enabled again';
+
+        beforeEach(() => {
+            mocks.modules = [
+                { id: 'governance', enabled: true, available: true },
+                { id: 'data-flows', enabled: true, available: true },
+            ];
+        });
+
+        it.each([true, false])('alone offers the retention, with the module enabled: %s', (enabled) => {
+            // given
+            mocks.modules = [
+                { id: 'governance', enabled: true, available: true },
+                { id: 'data-flows', enabled, available: true },
+            ];
+
+            // when
+            const wrapper = mountPage();
+
+            // then
+            expect(cardOf(wrapper, 'data-flows').find('retention-field-stub').exists()).toBe(true);
+            expect(cardOf(wrapper, 'governance').find('retention-field-stub').exists()).toBe(false);
+        });
+
+        it('warns in the switch-off dialog that nothing is recorded or shown, unlike other modules', async () => {
+            // given
+            const flows = mountPage();
+            const governance = mountPage();
+
+            // when
+            await switchOf(flows, 'Data flows').trigger('click');
+            await switchOf(governance, 'Governance').trigger('click');
+
+            // then
+            expect(flows.get('.confirm-dialog').text()).toContain(WHILE_OFF);
+            expect(flows.get('.confirm-dialog').text()).not.toContain(KEPT_EDITABLE);
+            expect(governance.get('.confirm-dialog').text()).toContain(KEPT_EDITABLE);
         });
     });
 });

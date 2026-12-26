@@ -10,7 +10,9 @@ const disabled = useDisabledModules();
 /// The disabled module the current page belongs to, if any.
 const module = computed(() => {
     const id = route.meta.module;
-    return id && disabled.value.has(id) ? { id, name: MODULE_REFS[id]?.name ?? id } : null;
+    return id && disabled.value.has(id)
+        ? { name: MODULE_REFS[id]?.name ?? id, whileOff: MODULE_REFS[id]?.whileOff }
+        : null;
 });
 </script>
 
@@ -19,7 +21,7 @@ const module = computed(() => {
         <span class="banner-icon"><i class="ph-duotone ph-power" /></span>
         <p class="banner-text">
             <strong>{{ module.name }} is disabled.</strong>
-            You can still view and edit it, but changes have no effect until the module is enabled.
+            {{ module.whileOff ?? 'You can still view and edit it, but changes have no effect until the module is enabled.' }}
         </p>
         <RouterLink class="btn btn-secondary banner-action" to="/modules">
             <i class="ph-duotone ph-sliders-horizontal" />Manage modules
