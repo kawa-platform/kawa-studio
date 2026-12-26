@@ -2,9 +2,8 @@ import type { FlowEdgeView, FlowGraphView, FlowNodeView, FlowSummaryView } from 
 
 export type Badge = 'virtual' | 'unidentified' | 'no reader' | 'no writer';
 
-/// `idle` marks what was only seen outside the chosen window.
-export type DrawnNode = FlowNodeView & { idle: boolean; badges: Badge[] };
-export type DrawnEdge = FlowEdgeView & { key: string; idle: boolean };
+export type DrawnNode = FlowNodeView & { badges: Badge[] };
+export type DrawnEdge = FlowEdgeView & { key: string };
 export type DrawnGraph = { nodes: DrawnNode[]; edges: DrawnEdge[] };
 
 export type NodeDetails = {
@@ -31,31 +30,25 @@ export function nodeName(id: string, labels: Readonly<Record<string, string>> = 
     return labels[id] ?? id.replace(/^(topic|app|unidentified):[^:]*:/, '');
 }
 
-export function toDrawnGraph(current: FlowGraphView, summary?: FlowSummaryView, month?: FlowGraphView): DrawnGraph {
+export function toDrawnGraph(current: FlowGraphView, summary?: FlowSummaryView): DrawnGraph {
     const noReader = new Set(summary?.topicsWithoutReader);
     const noWriter = new Set(summary?.topicsWithoutWriter);
-    const node = (view: FlowNodeView, idle: boolean): DrawnNode => {
-        const badges: Badge[] = [];
-        if (view.virtual) badges.push('virtual');
-        if (view.unidentified) badges.push('unidentified');
-        if (noReader.has(view.id)) badges.push('no reader');
-        if (noWriter.has(view.id)) badges.push('no writer');
-        return { ...view, idle, badges };
-    };
-    const edge = (view: FlowEdgeView, idle: boolean): DrawnEdge => ({ ...view, key: edgeKey(view), idle });
-
-    const ids = new Set(current.nodes.map((n) => n.id));
-    const keys = new Set(current.edges.map(edgeKey));
     return {
-        nodes: [
-            ...current.nodes.map((n) => node(n, false)),
-            ...(month?.nodes ?? []).filter((n) => !ids.has(n.id)).map((n) => node(n, true)),
-        ],
-        edges: [
-            ...current.edges.map((e) => edge(e, false)),
-            ...(month?.edges ?? []).filter((e) => !keys.has(edgeKey(e))).map((e) => edge(e, true)),
-        ],
+        nodes: current.nodes.map((n) => {
+            const badges: Badge[] = [];
+            if (n.virtual) badges.push('virtual');
+            if (n.unidentified) badges.push('unidentified');
+            if (noReader.has(n.id)) badges.push('no reader');
+            if (noWriter.has(n.id)) badges.push('no writer');
+            return { ...n, badges };
+        }),
+        edges: current.edges.map((e) => ({ ...e, key: edgeKey(e) })),
     };
+}
+
+/// The part of a graph with these node ids and edge keys, in the graph's order.
+export function subgraph(graph: DrawnGraph, nodes: ReadonlySet<string>, edges: ReadonlySet<string>): DrawnGraph {
+    return { nodes: graph.nodes.filter((n) => nodes.has(n.id)), edges: graph.edges.filter((e) => edges.has(e.key)) };
 }
 
 /// Ids are `app:<virtual cluster>:<principal>:<label>` and `unidentified:<virtual cluster>:<principal>`. A
@@ -69,28 +62,6 @@ export function principalOf(node: FlowNodeView): string {
 /// A topic is asked for by name, but drawn and walked by id. A name in several virtual clusters gives the first.
 export function topicId(nodes: readonly FlowNodeView[], name: string): string | undefined {
     return nodes.find((n) => n.kind === 'topic' && n.label === name)?.id;
-}
-
-export function filterGraph(
-    graph: DrawnGraph,
-    { principal, prefix, inferred }: { principal?: string; prefix?: string; inferred: boolean },
-): DrawnGraph {
-    const applications = new Set(graph.nodes.filter((n) => principal && principalOf(n) === principal).map((n) => n.id));
-    const topics = new Set(graph.nodes.filter((n) => prefix && n.kind === 'topic' && n.label.startsWith(prefix)).map((n) => n.id));
-
-    const edges = graph.edges.filter((e) => {
-        if (!inferred && e.basis === 'inferred') return false;
-        const carrier = e.kind === 'writes' ? e.from : e.kind === 'reads' ? e.to : e.via;
-        if (principal && !(carrier && applications.has(carrier))) return false;
-        return !prefix || topics.has(e.from) || topics.has(e.to);
-    });
-    if (!principal && !prefix) return { nodes: graph.nodes, edges };
-
-    const used = new Set(edges.flatMap((e) => [e.from, e.to]));
-    for (const n of graph.nodes) {
-        if (n.physical && used.has(n.id)) used.add(n.physical);
-    }
-    return { nodes: graph.nodes.filter((n) => used.has(n.id)), edges };
 }
 
 const distinct = (values: (string | undefined)[]): string[] =>

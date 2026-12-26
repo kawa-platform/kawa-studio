@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-    edgeKey, filterGraph, LARGE_GRAPH, nodeDetails, nodeName, principalOf, shapeKey, toDrawnGraph, topicId,
+    edgeKey, LARGE_GRAPH, nodeDetails, nodeName, principalOf, shapeKey, toDrawnGraph, topicId,
 } from './graph';
 import type { DrawnGraph } from './graph';
 import {
-    ANALYTICS, ANALYTICS_READS_EU, application, BILLING, BILLING_LINEAGE, BILLING_READS, BILLING_WRITES, CHECKOUT,
-    CHECKOUT_WRITES, edge, EMAIL, EU_ORDERS, graph, INFERRED_LINEAGE, INVOICES, LAST_SEEN, ORDERS, SCENARIO, summary,
-    topic, UNKNOWN, UNKNOWN_READS,
+    application, BILLING_LINEAGE, BILLING_READS, CHECKOUT_WRITES, edge, EMAIL, EU_ORDERS, graph, INVOICES, LAST_SEEN,
+    ORDERS, SCENARIO, summary, topic, UNKNOWN, UNKNOWN_READS,
 } from './graph.fixtures';
 
 const ids = (drawn: DrawnGraph) => drawn.nodes.map((node) => node.id).sort();
@@ -37,7 +36,6 @@ describe('toDrawnGraph', () => {
 
         expect(ids(drawn)).toEqual(SCENARIO.nodes.map((node) => node.id).sort());
         expect(drawn.edges.map((e) => e.key)).toEqual(SCENARIO.edges.map(edgeKey));
-        expect([...drawn.nodes, ...drawn.edges].filter((item) => item.idle)).toEqual([]);
         expect(badgesOf(drawn, EU_ORDERS.id)).toEqual(['virtual']);
         expect(badgesOf(drawn, UNKNOWN.id)).toEqual(['unidentified']);
         expect(badgesOf(drawn, ORDERS.id)).toEqual([]);
@@ -51,27 +49,6 @@ describe('toDrawnGraph', () => {
 
         expect(badgesOf(drawn, EU_ORDERS.id)).toEqual(['virtual', 'no reader', 'no writer']);
         expect(badgesOf(drawn, INVOICES.id)).toEqual(['no writer']);
-    });
-
-    it('adds as idle only what the 30 day graph has beyond the current one', () => {
-        // given
-        const current = graph([CHECKOUT, ORDERS], [CHECKOUT_WRITES]);
-        const month = graph(
-            [CHECKOUT, ORDERS, BILLING],
-            [{ ...CHECKOUT_WRITES, recordsPerSec: 1 }, BILLING_READS],
-            { window: '30d' },
-        );
-
-        // when
-        const drawn = toDrawnGraph(current, undefined, month);
-
-        // then
-        expect(drawn.nodes.map((node) => [node.id, node.idle]).sort()).toEqual(
-            [[BILLING.id, true], [CHECKOUT.id, false], [ORDERS.id, false]]);
-        expect(drawn.edges.map((e) => [e.key, e.idle, e.recordsPerSec])).toEqual([
-            [edgeKey(CHECKOUT_WRITES), false, 2100],
-            [edgeKey(BILLING_READS), true, 2000],
-        ]);
     });
 });
 
@@ -120,59 +97,6 @@ describe('principalOf', () => {
         [ORDERS, ''],
     ])('reads the principal of $id', (node, principal) => {
         expect(principalOf(node)).toBe(principal);
-    });
-});
-
-describe('filterGraph', () => {
-    const all = toDrawnGraph(graph(SCENARIO.nodes, [...SCENARIO.edges, INFERRED_LINEAGE]));
-
-    it('keeps all nodes without a filter, also those without an edge', () => {
-        const lonely = toDrawnGraph(graph([...SCENARIO.nodes, topic('lonely')], SCENARIO.edges));
-
-        expect(ids(filterGraph(lonely, { inferred: true }))).toEqual(ids(lonely));
-    });
-
-    it('drops only inferred lineage when inferred is off', () => {
-        const filtered = filterGraph(all, { inferred: false });
-
-        expect(keysOf(filtered.edges)).toEqual(keysOf(SCENARIO.edges));
-        expect(ids(filtered)).toEqual(ids(all));
-    });
-
-    it('keeps the flows and lineage of the applications of exactly that principal', () => {
-        const filtered = filterGraph(all, { principal: 'billing', inferred: true });
-
-        expect(keysOf(filtered.edges)).toEqual(keysOf([BILLING_READS, BILLING_WRITES, BILLING_LINEAGE]));
-        expect(ids(filtered)).toEqual([BILLING.id, INVOICES.id, ORDERS.id].sort());
-        expect(filterGraph(all, { principal: 'bill', inferred: true }).nodes).toEqual([]);
-    });
-
-    it('keeps the edges of topics starting with the prefix, and the physical topic of a kept virtual one', () => {
-        const filtered = filterGraph(all, { prefix: 'eu.', inferred: true });
-
-        expect(keysOf(filtered.edges)).toEqual(keysOf([ANALYTICS_READS_EU]));
-        expect(ids(filtered)).toEqual([ANALYTICS.id, EU_ORDERS.id, ORDERS.id].sort());
-    });
-
-    it('matches a principal with a colon in another virtual cluster', () => {
-        // given
-        const payments = topic('payments', { virtualCluster: 'eu' });
-        const billing = application('User:alice', 'billing:v2', ['c'], 'eu');
-        const reads = edge('reads', payments.id, billing.id);
-        const drawn = toDrawnGraph(graph([...SCENARIO.nodes, payments, billing], [...SCENARIO.edges, reads]));
-
-        // when
-        const filtered = filterGraph(drawn, { principal: 'User:alice', inferred: true });
-
-        // then
-        expect(keysOf(filtered.edges)).toEqual(keysOf([reads]));
-        expect(ids(filtered)).toEqual([billing.id, payments.id].sort());
-    });
-
-    it('applies principal and prefix together', () => {
-        const filtered = filterGraph(all, { principal: 'billing', prefix: 'inv', inferred: true });
-
-        expect(keysOf(filtered.edges)).toEqual(keysOf([BILLING_WRITES, BILLING_LINEAGE]));
     });
 });
 

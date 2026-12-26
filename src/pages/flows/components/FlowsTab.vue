@@ -78,7 +78,7 @@ const via = ({ edge }: FlowNodeEdgeView): string | null => {
     <div class="flows">
         <label class="window">Window
             <select v-model="chosen" class="input" aria-label="Window">
-                <option v-for="w in WINDOWS" :key="w" :value="w">{{ w }}</option>
+                <option v-for="w in WINDOWS" :key="w.value" :value="w.value">{{ w.label }}</option>
             </select>
         </label>
 
@@ -116,16 +116,15 @@ const via = ({ edge }: FlowNodeEdgeView): string | null => {
             </section>
 
             <section v-if="near?.graph.nodes.length" class="graph">
-                <button type="button" class="btn btn-secondary" data-expand :disabled="!near.more" @click="hops++">Expand</button>
+                <button type="button" class="btn btn-secondary" data-expand :disabled="!near.more" @click="hops++">Show one step further</button>
                 <div v-if="near.graph.nodes.length > LARGE_GRAPH && !drawAll" class="empty" data-state="large">
                     <h4>{{ near.graph.nodes.length }} nodes are too many to draw unasked</h4>
-                    <button type="button" class="btn btn-secondary" data-draw @click="drawAll = true">Draw anyway</button>
+                    <button type="button" class="btn btn-secondary" data-draw @click="drawAll = true">Draw all {{ near.graph.nodes.length }} items</button>
                 </div>
                 <FlowCanvas
                     v-else
                     class="low"
                     :graph="near.graph"
-                    unit="bytes"
                     :selected="selected"
                     :view-key="viewKey"
                     @select="selected = $event"

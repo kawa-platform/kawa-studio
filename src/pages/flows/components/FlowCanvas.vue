@@ -6,18 +6,21 @@ import '@vue-flow/core/dist/style.css';
 import ELK, { type ElkNode } from 'elkjs/lib/elk-api.js';
 import elkWorkerUrl from 'elkjs/lib/elk-worker.min.js?url';
 import { nodeName, shapeKey, type DrawnEdge, type DrawnGraph } from '../lib/graph';
-import { edgeLook, formatRate, type EdgeLook, type RateUnit } from '../lib/rates';
+import { edgeLook, formatRate, type EdgeLook } from '../lib/rates';
 import { formatSeen } from '../lib/time';
 
 /// `viewKey` changes when the user changes what is shown; a new layout that follows is fitted to the view.
-/// `labels` names ids that are not in the graph; `showVia` names a lineage edge's application on it.
+/// `labels` names ids that are not in the graph. `marked` nodes stand out, `faded` node ids and edge keys
+/// step back, and `likely` edges are dotted. A new `path` is shown whole, however small that makes it.
 const props = defineProps<{
     graph: DrawnGraph;
-    unit: RateUnit;
     selected: string | null;
     viewKey?: string;
+    path?: string;
     labels?: Record<string, string>;
-    showVia?: boolean;
+    marked?: ReadonlySet<string>;
+    faded?: ReadonlySet<string>;
+    likely?: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{ select: [id: string | null] }>();
 
@@ -54,7 +57,7 @@ const names = computed<Record<string, string>>(() => ({
     ...props.labels,
     ...Object.fromEntries(props.graph.nodes.map((n) => [n.id, n.label])),
 }));
-const max = computed(() => Math.max(0, ...props.graph.edges.map((e) => (props.unit === 'records' ? e.recordsPerSec : e.bytesPerSec))));
+const max = computed(() => Math.max(0, ...props.graph.edges.map((e) => e.bytesPerSec)));
 /// By key: the layout and the canvas need unique ids.
 const drawn = computed(() => new Map(props.graph.edges.map((e) => [e.key, e])));
 /// The thin lines joining a virtual topic to its physical one.
@@ -65,19 +68,17 @@ const connectors = computed(() => {
         : []));
 });
 
-/// A label as drawn: the rate and below it the group, or the kind of lineage and below it the application.
+/// A label as drawn: the rate and below it the group.
 function labelLines(edge: DrawnEdge, look: EdgeLook): string[] {
     const suffix = ` · ${edge.group}`;
     if (edge.kind === 'reads' && edge.group && look.label.endsWith(suffix)) {
         return [look.label.slice(0, -suffix.length), edge.group];
     }
-    if (edge.kind === 'lineage' && edge.via && props.showVia) return [look.label, nodeName(edge.via, names.value)];
-    return look.label ? [look.label] : [];
+    return [look.label];
 }
 
 /// Room kept for a label. A short rate gets some to spare, as it changes without a new layout.
 function labelSize(lines: string[]): { width: number; height: number } {
-    if (!lines.length) return { width: 12, height: 12 };
     const characters = Math.max(9, ...lines.map((line) => line.length));
     return { width: Math.min(LABEL_MAX_WIDTH, characters * 6.5 + 14), height: lines.length * 15 + 4 };
 }
@@ -85,9 +86,12 @@ function labelSize(lines: string[]): { width: number; height: number } {
 let run = 0;
 let userChangedAt = 0;
 let fitPending = true;
+let arranged = '';
+let pathPending = false;
 
 async function arrange(): Promise<void> {
     const current = ++run;
+    const shape = shapeKey(props.graph);
     const ids = new Set(props.graph.nodes.map((n) => n.id));
     try {
         const input: ElkNode = {
@@ -106,7 +110,7 @@ async function arrange(): Promise<void> {
             children: [...ids].map((id) => ({ id, ...NODE })),
             edges: [
                 ...[...drawn.value.values()].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => {
-                    const look = edgeLook(e, props.unit, max.value);
+                    const look = edgeLook(e, max.value);
                     return {
                         id: e.key,
                         sources: [e.from],
@@ -129,6 +133,7 @@ async function arrange(): Promise<void> {
         const result = await elk.layout(input);
         if (current !== run) return;
         failed.value = false;
+        arranged = shape;
         layout.value = {
             nodes: new Map(result.children?.map((n) => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }])),
             edges: new Map(result.edges?.map((e) => {
@@ -173,6 +178,19 @@ watch([layout, () => dimensions.value.width], async () => {
     await nextTick();
     autoFit();
 });
+
+/// Waits for the path's own layout, and two frames for the canvas to be measured at its new width.
+async function fitPath(): Promise<void> {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    if (!pathPending || arranged !== shapeKey(props.graph)) return;
+    pathPending = false;
+    fit();
+}
+watch(() => props.path, (path) => {
+    pathPending = !!path;
+    void fitPath();
+}, { flush: 'post' });
+watch(layout, () => { void fitPath(); });
 
 // Opening the side panel narrows the canvas, which can leave the selected node outside it.
 watch([() => props.selected, () => dimensions.value.width, () => dimensions.value.height], () => {
@@ -229,9 +247,8 @@ const edges = computed<Edge<EdgeData>[]>(() => {
     return all.flatMap(({ id, source, target, edge }) => {
         const route = placed.edges.get(id);
         if (!route || !shown.has(source) || !shown.has(target)) return [];
-        const look = edge ? edgeLook(edge, props.unit, max.value) : null;
-        // A double line is drawn as one thick stroke with a gap in it.
-        const stroke = look ? look.width * (look.line === 'double' ? 3 : 1) : 0;
+        const look = edge ? edgeLook(edge, max.value) : null;
+        const stroke = look?.width ?? 0;
         const lines = edge && look ? labelLines(edge, look) : [];
         const data = { ...route, look, edge, lines, stroke, ...withArrow(route.points, stroke) };
         return [{ id, source, target, type: 'flow', data }];
@@ -327,7 +344,12 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
                     <button
                         type="button"
                         class="node"
-                        :class="[data.kind, { unidentified: data.unidentified, idle: data.idle, selected: data.id === selected }]"
+                        :class="[data.kind, {
+                            unidentified: data.unidentified,
+                            marked: marked?.has(data.id),
+                            faded: faded?.has(data.id),
+                            selected: data.id === selected,
+                        }]"
                         :aria-pressed="data.id === selected"
                         :title="data.label"
                         @focus="reveal($event, { x: position.x + NODE.width / 2, y: position.y + NODE.height / 2 })"
@@ -340,18 +362,21 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
                     <Handle type="source" :position="Position.Right" :connectable="false" />
                 </template>
 
-                <template #edge-flow="{ id, data }">
-                    <path v-if="!data.edge" class="connector" :d="path(data.points)" />
+                <template #edge-flow="{ id, data, source, target }">
+                    <path
+                        v-if="!data.edge"
+                        class="connector"
+                        :class="{ faded: faded?.has(source) || faded?.has(target) }"
+                        :d="path(data.points)"
+                    />
                     <g
                         v-else
                         class="edge"
-                        :class="{ idle: data.edge.idle }"
+                        :class="{ faded: faded?.has(id) }"
                         @mouseenter="showTip(id, $event)"
                         @mouseleave="tip = null"
                     >
-                        <path class="line" :class="data.look.line" :d="path(data.line)" :stroke-width="data.stroke" />
-                        <!-- The gap that turns one thick stroke into two parallel ones. -->
-                        <path v-if="data.look.line === 'double'" class="gap" :d="path(data.line)" :stroke-width="data.look.width" />
+                        <path class="line" :class="{ likely: likely?.has(id) }" :d="path(data.line)" :stroke-width="data.stroke" />
                         <polygon class="arrow" :points="data.arrow" />
                         <path class="hit" :d="path(data.points)" />
                     </g>
@@ -359,9 +384,9 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
                         <button
                             type="button"
                             class="edge-label nodrag nopan"
-                            :class="{ idle: data.edge.idle, bare: !data.lines.length }"
+                            :class="{ faded: faded?.has(id) }"
                             :style="{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }"
-                            :aria-label="`Flow from ${nodeName(data.edge.from, names)} to ${nodeName(data.edge.to, names)} ${data.lines.join(' · ')}`"
+                            :aria-label="`Flow from ${nodeName(data.edge.from, names)} to ${nodeName(data.edge.to, names)} ${data.lines.join(' · ')}${likely?.has(id) ? ', likely' : ''}`"
                             :aria-describedby="tip?.key === id ? tipId : undefined"
                             @mouseenter="showTip(id, $event)"
                             @mouseleave="tip = null"
@@ -382,10 +407,9 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
 
             <div v-if="tip && tipEdge" :id="tipId" class="tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">
                 <strong>{{ nodeName(tipEdge.from, names) }} → {{ nodeName(tipEdge.to, names) }}</strong>
-                <div v-if="tipEdge.kind === 'lineage'">{{ tipEdge.basis === 'transaction' ? 'EOS' : 'inferred' }}</div>
-                <div v-else>{{ formatRate(tipEdge.recordsPerSec, 'records') }} · {{ formatRate(tipEdge.bytesPerSec, 'bytes') }}</div>
+                <div v-if="likely?.has(tipEdge.key)">likely, not certain</div>
+                <div>{{ formatRate(tipEdge.recordsPerSec, 'records') }} · {{ formatRate(tipEdge.bytesPerSec, 'bytes') }}</div>
                 <div v-if="tipEdge.group">group {{ tipEdge.group }}</div>
-                <div v-if="tipEdge.via">via {{ nodeName(tipEdge.via, names) }}</div>
                 <div>first seen {{ formatSeen(tipEdge.firstSeen) }}</div>
                 <div>last seen {{ formatSeen(tipEdge.lastSeen) }}</div>
             </div>
@@ -425,6 +449,7 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
 .node.application { border-radius: 20px; background: var(--color-accent-100); border-color: var(--color-accent-400); color: var(--color-accent-800); }
 .node.topic { border-radius: var(--radius-sm); border-color: var(--muted); }
 .node.unidentified { border-style: dashed; }
+.node.marked { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 50%, transparent); }
 .node.selected { border-color: var(--brand); box-shadow: 0 0 0 3px var(--ring); }
 .node:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
@@ -439,10 +464,9 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
     background: color-mix(in srgb, var(--color-text) 9%, var(--color-surface));
 }
 
-.line, .gap, .connector { fill: none; stroke-linejoin: round; }
+.line, .connector { fill: none; stroke-linejoin: round; }
 .line { stroke: var(--muted); }
-.line.dotted { stroke-dasharray: 2 4; }
-.gap { stroke: var(--color-surface); }
+.line.likely { stroke-dasharray: 2 4; }
 .connector { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 7 5; }
 .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
 
@@ -463,10 +487,9 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
     border-radius: var(--radius-md);
     cursor: default;
 }
-.edge-label.bare { width: 12px; height: 12px; padding: 0; }
 .label-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edge-label:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.idle { opacity: 0.4; }
+.faded { opacity: 0.45; }
 
 .tools { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; z-index: 5; }
 .tip {

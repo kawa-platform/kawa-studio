@@ -60,7 +60,7 @@ export const MODULE_REFS: Readonly<Record<string, ModuleRef>> = {
         icon: 'ph-flow-arrow',
         description: 'Draws which applications write to and read from which topics, and where the data ends up.',
         kafka: 'Counts records and bytes per application and topic; never changes a request',
-        pages: [{ label: 'Topology', to: '/flows' }, { label: 'Lineage', to: '/flows/lineage' }],
+        pages: [{ label: 'Data flows', to: '/flows' }],
         whileOff: 'Nothing is recorded or shown until the module is enabled.',
     },
 };

@@ -1,9 +1,16 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { FlowWindow } from '@/api/types';
-import type { RateUnit } from './lib/rates';
 
-export const WINDOWS: readonly FlowWindow[] = ['15m', '1h', '24h', '7d', '30d'];
+export const WINDOWS: readonly { value: FlowWindow; label: string }[] = [
+    { value: '15m', label: 'Last 15 minutes' },
+    { value: '1h', label: 'Last hour' },
+    { value: '24h', label: 'Last 24 hours' },
+    { value: '7d', label: 'Last 7 days' },
+    { value: '30d', label: 'Last 30 days' },
+];
+
+export const windowLabel = (value: FlowWindow): string => WINDOWS.find((w) => w.value === value)!.label;
 
 /// What the flows page shows, kept in the URL so that a view can be shared. Defaults are left out.
 export function useFlowView() {
@@ -25,33 +32,32 @@ export function useFlowView() {
         });
     }
 
-    const text = (key: string) => param<string>(key, '', (raw) => raw);
-    /// Focusing is a step the back button undoes, so it is pushed, in one navigation.
-    function focusOn(id: string | null) {
+    /// The chips and what is followed. A change is a step the back button undoes, so it is pushed.
+    const shown = computed(() => [...new Set([route.query.show].flat().filter((id): id is string => !!id))]);
+    const following = computed(() => (typeof route.query.follow === 'string' ? route.query.follow : ''));
+
+    function push(ids: string[], follow: string): void {
         const query = { ...route.query };
-        delete query.focus;
-        delete query.hops;
-        if (id) query.focus = id;
+        delete query.show;
+        delete query.follow;
+        if (ids.length) query.show = ids;
+        if (follow) query.follow = follow;
         void router.push({ query });
     }
 
-    const flag = (key: string, fallback: boolean) =>
-        param<boolean>(key, fallback, (raw) => (raw === 'true' ? true : raw === 'false' ? false : undefined));
+    const withId = (id: string): string[] => (shown.value.includes(id) ? shown.value : [...shown.value, id]);
 
     return {
-        window: param<FlowWindow>('window', '1h', (raw) => WINDOWS.find((w) => w === raw)),
-        unit: param<RateUnit>('unit', 'bytes', (raw) => (raw === 'records' || raw === 'bytes' ? raw : undefined)),
-        inferred: flag('inferred', true),
-        idle: flag('idle', false),
-        principal: text('principal'),
-        prefix: text('prefix'),
-        cluster: text('cluster'),
-        topic: text('topic'),
-        /// '' while the user has not chosen, which leaves it to the size of the graph.
-        view: param<'' | 'topology' | 'lists'>('view', '', (raw) => (raw === 'topology' || raw === 'lists' ? raw : undefined)),
-        focus: text('focus'),
-        hops: param<number>('hops', 1, (raw) => (/^[0-9]+$/.test(raw) && Number(raw) >= 1 ? Number(raw) : undefined)),
-        open: (id: string) => focusOn(id),
-        leave: () => focusOn(null),
+        window: param<FlowWindow>('window', '1h', (raw) => WINDOWS.find((w) => w.value === raw)?.value),
+        cluster: param<string>('cluster', '', (raw) => raw),
+        shown,
+        following,
+        add: (id: string): void => {
+            if (!shown.value.includes(id)) push(withId(id), following.value);
+        },
+        remove: (id: string): void => push(shown.value.filter((s) => s !== id), following.value === id ? '' : following.value),
+        clear: (): void => push([], ''),
+        follow: (id: string): void => push(withId(id), id),
+        stopFollowing: (): void => push(shown.value, ''),
     };
 }
