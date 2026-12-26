@@ -8,6 +8,7 @@ export const navSections: NavSection[] = [
     {
         title: 'Kafka', note: 'Resources', items: [
             { label: 'Topics', icon: 'ph-stack', to: '/topics', module: 'virtual-topics' },
+            { label: 'Data flows', icon: 'ph-flow-arrow', to: '/flows', module: 'data-flows' },
             { label: 'Clusters', icon: 'ph-git-fork', to: '/clusters', soon: true },
         ],
     },

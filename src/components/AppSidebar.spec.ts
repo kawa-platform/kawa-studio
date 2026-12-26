@@ -97,4 +97,18 @@ describe('AppSidebar', () => {
         expect(settings.classes()).toContain('nav-item-nested');
         expect(settings.classes()).toContain('nav-item-off');
     });
+
+    it('lists Data flows in the Kafka section and marks it off with the data-flows module', () => {
+        // given
+        mocks.disabled = ['data-flows'];
+
+        // when
+        const wrapper = mount(AppSidebar, { global: { plugins: [createPinia(), router] } });
+
+        // then
+        const kafka = wrapper.findAll('.group').find((group) => group.find('.group-title').text() === 'Kafka')!;
+        const flows = kafka.get('a[href="/admin/flows"]');
+        expect(flows.text()).toContain('Data flows');
+        expect(flows.classes()).toContain('nav-item-off');
+    });
 });

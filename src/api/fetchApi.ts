@@ -12,6 +12,10 @@ import {
     type GovernanceRuleView,
     type GovernanceVariableView,
     type GovernanceView,
+    type FlowGraphView,
+    type FlowSettingsView,
+    type FlowSummaryView,
+    type TopicFlowsView,
     type GroupView, type ModuleView, type OAuthClientConfigView,
     type RoleView,
     type Topic,
@@ -206,6 +210,17 @@ export const fetchApi: KawaApi = {
     listModules: () => adminRequest<ModuleView[]>(`/modules`),
     updateModule: (id, body) =>
         adminRequest<ModuleView>(`/modules/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(body),
+        }),
+
+    getFlowGraph: ({window, cluster}) => adminRequest<FlowGraphView>('/flows/graph' + query({window, cluster})),
+    getFlowSummary: (window) => adminRequest<FlowSummaryView>('/flows/summary' + query({window})),
+    getTopicFlows: (name, {window, hops}) =>
+        adminRequest<TopicFlowsView>(`/topics/${encodeURIComponent(name)}/flows` + query({window, hops: String(hops)})),
+    getFlowSettings: () => adminRequest<FlowSettingsView>('/flows/settings'),
+    updateFlowSettings: (body) =>
+        adminRequest<FlowSettingsView>('/flows/settings?consistency=applied', {
             method: 'PUT',
             body: JSON.stringify(body),
         }),

@@ -28,4 +28,12 @@ describe('toModuleCards', () => {
         expect(card?.pages).toEqual([{ label: 'OAuth clients', to: '/oauth-clients' }]);
         expect(card?.docs).toBe('https://kawa-platform.github.io/kawa-docs/docs/modules/mcp');
     });
+
+    it('links the data flows card to its pages and says what is lost while it is off', () => {
+        const [card] = toModuleCards([{ id: 'data-flows', enabled: false, available: true }]);
+
+        expect(card?.name).toBe('Data flows');
+        expect(card?.pages).toEqual([{ label: 'Topology', to: '/flows' }, { label: 'Lineage', to: '/flows/lineage' }]);
+        expect(card?.whileOff).toBe('Nothing is recorded or shown until the module is enabled.');
+    });
 });

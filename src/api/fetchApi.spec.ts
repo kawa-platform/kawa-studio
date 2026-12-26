@@ -382,3 +382,88 @@ describe('rbac groups', () => {
         );
     });
 });
+
+describe('data flows settings', () => {
+    const ADMIN = 'http://localhost:8080';
+
+    it('reads the settings through GET /flows/settings', async () => {
+        // given
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ retention: '30d' }));
+
+        // when
+        const result = await fetchApi.getFlowSettings();
+
+        // then
+        expect(result).toEqual({ retention: '30d' });
+        expect(fetchMock).toHaveBeenCalledWith(`${ADMIN}/flows/settings`, expect.anything());
+    });
+
+    it('replaces the settings with PUT /flows/settings?consistency=applied', async () => {
+        // given
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ retention: '7d' }));
+
+        // when
+        const result = await fetchApi.updateFlowSettings({ retention: '7d' });
+
+        // then
+        expect(result).toEqual({ retention: '7d' });
+        expect(fetchMock).toHaveBeenCalledWith(
+            `${ADMIN}/flows/settings?consistency=applied`,
+            expect.objectContaining({ method: 'PUT', body: '{"retention":"7d"}' }),
+        );
+    });
+
+    it('surfaces the admin server\'s refusal message', async () => {
+        // given
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ error: 'retention must be positive' }, 400));
+
+        // when
+        const result = fetchApi.updateFlowSettings({ retention: '0d' });
+
+        // then
+        await expect(result).rejects.toThrow('retention must be positive');
+    });
+});
+
+describe('data flows graph and summary', () => {
+    const ADMIN = 'http://localhost:8080';
+
+    it('reads the graph of a window, without a cluster unless one is set', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({}));
+
+        await fetchApi.getFlowGraph({ window: '1h' });
+
+        expect(fetchMock).toHaveBeenCalledWith(`${ADMIN}/flows/graph?window=1h`, expect.anything());
+    });
+
+    it('URL-encodes the cluster', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({}));
+
+        await fetchApi.getFlowGraph({ window: '7d', cluster: 'eu&west' });
+
+        const url = new URL(fetchMock.mock.calls[0]![0] as string);
+        expect(url.origin + url.pathname).toBe(`${ADMIN}/flows/graph`);
+        expect([...url.searchParams]).toEqual([['window', '7d'], ['cluster', 'eu&west']]);
+    });
+
+    it('reads the summary of a window', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({}));
+
+        await fetchApi.getFlowSummary('24h');
+
+        expect(fetchMock).toHaveBeenCalledWith(`${ADMIN}/flows/summary?window=24h`, expect.anything());
+    });
+});
+
+describe('data flows of a topic', () => {
+    const ADMIN = 'http://localhost:8080';
+
+    it('reads them through GET /topics/{name}/flows with the name encoded', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({}));
+
+        await fetchApi.getTopicFlows('eu orders/v1', { window: '7d', hops: 5 });
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            `${ADMIN}/topics/eu%20orders%2Fv1/flows?window=7d&hops=5`, expect.anything());
+    });
+});
