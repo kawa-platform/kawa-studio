@@ -36,6 +36,20 @@ describe('ModuleDisabledBanner', () => {
         expect(wrapper.text()).toContain('changes have no effect until the module is enabled');
     });
 
+    it('tells that a disabled data flows module records and shows nothing', () => {
+        // given
+        mocks.disabled = ['data-flows'];
+        mocks.meta = { module: 'data-flows' };
+
+        // when
+        const text = mountBanner().text();
+
+        // then
+        expect(text).toContain('Data flows is disabled.');
+        expect(text).toContain('Nothing is recorded or shown until the module is enabled.');
+        expect(text).not.toContain('You can still view and edit it');
+    });
+
     it('stays hidden on a page of an enabled module', () => {
         mocks.disabled = ['governance'];
         mocks.meta = { module: 'rbac' };
