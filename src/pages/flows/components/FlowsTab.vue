@@ -2,10 +2,10 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { ApiError } from '@/api/error';
 import type { FlowNodeEdgeView, FlowWindow } from '@/api/types';
-import { LARGE_GRAPH, nodeDetails, nodeName, toDrawnGraph, topicId } from '../lib/graph';
+import { LARGE_GRAPH, NO_GROUP, nodeDetails, nodeName, toDrawnGraph, topicId } from '../lib/graph';
 import { brokenBy, impactCounts } from '../lib/impact';
 import { neighbourhood } from '../lib/neighbourhood';
-import { formatRate } from '../lib/rates';
+import { formatAgo } from '../lib/time';
 import { useFlowGraph, useTopicFlows } from '../queries';
 import { WINDOWS } from '../useFlowView';
 import FlowSidePanel from './FlowSidePanel.vue';
@@ -153,9 +153,13 @@ const via = ({ edge }: FlowNodeEdgeView): string | null => {
                                 {{ row.node.label }}
                                 <span v-if="via(row)" class="muted">via {{ via(row) }}</span>
                             </td>
-                            <td v-if="table.role === 'reader'" class="mono">{{ row.edge.group ?? 'no group' }}</td>
-                            <td class="rate">{{ formatRate(row.edge.recordsPerSec, 'records') }}</td>
-                            <td class="rate">{{ formatRate(row.edge.bytesPerSec, 'bytes') }}</td>
+                            <td v-if="table.role === 'reader'" class="mono">{{ row.edge.group ? `group: ${row.edge.group}` : NO_GROUP }}</td>
+                            <td class="activity">
+                                <time v-if="row.edge.lastSeen" data-active :datetime="row.edge.lastSeen" :title="row.edge.lastSeen">
+                                    active {{ formatAgo(row.edge.lastSeen, flows.data.value.generatedAt) }}
+                                </time>
+                                <template v-else>—</template>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
@@ -180,5 +184,5 @@ h6 { margin: 0 0 6px; color: var(--brand-text); }
 /* Lower than on the flows page, so that the impact above stays near. */
 .graph > .low { height: 340px; }
 .application { padding-left: 0; overflow-wrap: anywhere; }
-.rate { white-space: nowrap; text-align: right; }
+.activity { white-space: nowrap; text-align: right; }
 </style>

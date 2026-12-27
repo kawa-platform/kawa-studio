@@ -12,6 +12,8 @@ export const WINDOWS: readonly { value: FlowWindow; label: string }[] = [
 
 export const windowLabel = (value: FlowWindow): string => WINDOWS.find((w) => w.value === value)!.label;
 
+export type ViewMode = 'direct' | 'downstream';
+
 /// What the flows page shows, kept in the URL so that a view can be shared. Defaults are left out.
 export function useFlowView() {
     const route = useRoute();
@@ -32,32 +34,31 @@ export function useFlowView() {
         });
     }
 
-    /// The chips and what is followed. A change is a step the back button undoes, so it is pushed.
+    /// The chips and how far around them is shown. A change is a step the back button undoes, so it is pushed.
     const shown = computed(() => [...new Set([route.query.show].flat().filter((id): id is string => !!id))]);
-    const following = computed(() => (typeof route.query.follow === 'string' ? route.query.follow : ''));
+    const view = computed<ViewMode>(() => (route.query.view === 'downstream' ? 'downstream' : 'direct'));
 
-    function push(ids: string[], follow: string): void {
+    function push(ids: string[], mode: ViewMode): void {
         const query = { ...route.query };
         delete query.show;
-        delete query.follow;
+        delete query.view;
         if (ids.length) query.show = ids;
-        if (follow) query.follow = follow;
+        if (mode !== 'direct') query.view = mode;
         void router.push({ query });
     }
-
-    const withId = (id: string): string[] => (shown.value.includes(id) ? shown.value : [...shown.value, id]);
 
     return {
         window: param<FlowWindow>('window', '1h', (raw) => WINDOWS.find((w) => w.value === raw)?.value),
         cluster: param<string>('cluster', '', (raw) => raw),
         shown,
-        following,
+        view,
         add: (id: string): void => {
-            if (!shown.value.includes(id)) push(withId(id), following.value);
+            if (!shown.value.includes(id)) push([...shown.value, id], view.value);
         },
-        remove: (id: string): void => push(shown.value.filter((s) => s !== id), following.value === id ? '' : following.value),
-        clear: (): void => push([], ''),
-        follow: (id: string): void => push(withId(id), id),
-        stopFollowing: (): void => push(shown.value, ''),
+        remove: (id: string): void => push(shown.value.filter((s) => s !== id), view.value),
+        clear: (): void => push([], 'direct'),
+        setView: (mode: ViewMode): void => {
+            if (mode !== view.value) push(shown.value, mode);
+        },
     };
 }

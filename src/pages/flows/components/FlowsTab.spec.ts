@@ -5,7 +5,8 @@ import type { FlowGraphView, TopicFlowsView } from '@/api/types';
 import FlowsTab from './FlowsTab.vue';
 import type { DrawnGraph } from '../lib/graph';
 import {
-    ANALYTICS, application, BILLING, CHECKOUT, edge, EMAIL, graph, INVOICES, ORDERS, SCENARIO, topic, topicFlows,
+    ANALYTICS, ANALYTICS_READS_EU, application, BILLING, BILLING_READS, CHECKOUT, CHECKOUT_WRITES, edge, EMAIL, graph,
+    INVOICES, LAST_SEEN, ORDERS, SCENARIO, topic, topicFlows, UNKNOWN, UNKNOWN_READS,
 } from '../lib/graph.fixtures';
 
 interface Call {
@@ -119,23 +120,55 @@ describe('FlowsTab', () => {
             .toEqual(['Last 15 minutes', 'Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days']);
     });
 
-    it('lists writers and readers with their rates, virtual topic and group', async () => {
+    it('lists writers and readers with their virtual topic and group', async () => {
         const wrapper = await mountTab();
 
         const writers = texts(wrapper, '[data-writer]');
         expect(writers).toHaveLength(1);
-        for (const part of ['checkout-svc', '2.1k/s', '530 kB/s']) expect(writers[0]).toContain(part);
+        expect(writers[0]).toContain('checkout-svc');
 
         const readers = texts(wrapper, '[data-reader]');
         expect(readers).toHaveLength(3);
         const [billing, analytics, unknown] = ['billing', 'analytics', 'batch']
             .map((label) => readers.find((row) => row.includes(label))!);
-        expect(billing).toContain('2k/s');
-        expect(billing).toContain('500 kB/s');
         expect(billing).not.toContain('via ');
         expect(analytics).toContain('via eu.orders');
-        expect(analytics).not.toContain('no group');
-        expect(unknown).toContain('no group');
+        expect(billing).toContain('group: billing');
+        expect(analytics).not.toContain('not known');
+        expect(unknown).toContain('consumer group not known');
+        expect(wrapper.text()).not.toMatch(/\/s\b/);
+    });
+
+    it('tells how long before the answer each writer and reader was last active', async () => {
+        // given, in an order that is not the order of activity
+        const ago = (ms: number) => new Date(Date.parse(LAST_SEEN) - ms).toISOString();
+        const [written, analytics] = [ago(2 * 60_000), ago(3 * 3_600_000)];
+        mocks.state.flows = topicFlows({
+            generatedAt: LAST_SEEN,
+            writers: [{ node: CHECKOUT, edge: { ...CHECKOUT_WRITES, lastSeen: written } }],
+            readers: [
+                { node: ANALYTICS, edge: { ...ANALYTICS_READS_EU, lastSeen: analytics } },
+                { node: BILLING, edge: { ...BILLING_READS, lastSeen: LAST_SEEN } },
+                { node: UNKNOWN, edge: { ...UNKNOWN_READS, lastSeen: undefined } },
+            ],
+        });
+
+        // when
+        const wrapper = await mountTab();
+
+        // then
+        const writer = wrapper.get('[data-writer] time[data-active]');
+        expect(writer.text()).toBe('active 2 min ago');
+        expect(writer.attributes('datetime')).toBe(written);
+        expect(writer.attributes('title')).toBe(written);
+        expect(wrapper.findAll('[data-writer] td')).toHaveLength(2);
+
+        const readers = wrapper.findAll('[data-reader]');
+        expect(readers.map((row) => row.get('td').text().split(' ')[0])).toEqual(['analytics', 'billing', 'batch']);
+        expect(readers.map((row) => row.findAll('td').length)).toEqual([3, 3, 3]);
+        expect(readers.map((row) => row.findAll('td')[2]!.text()))
+            .toEqual(['active 3 h ago', 'active just now', '—']);
+        expect(readers[2]!.find('time').exists()).toBe(false);
     });
 
     it('starts at the topic of that name in its virtual cluster, not at an application labelled so', async () => {

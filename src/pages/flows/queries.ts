@@ -23,6 +23,8 @@ export function useFlowGraph(
         enabled: computed(() => toValue(enabled)),
         refetchInterval: REFETCH_MS,
         retry,
+        // Keeps the page while another window or cluster loads. A failed load still drops the old data.
+        placeholderData: (previous) => previous,
     });
 }
 
@@ -37,6 +39,8 @@ export function useFlowSummary(
         enabled: computed(() => toValue(enabled)),
         refetchInterval: REFETCH_MS,
         retry,
+        // Keeps the page while another window or cluster loads. A failed load still drops the old data.
+        placeholderData: (previous) => previous,
     });
 }
 

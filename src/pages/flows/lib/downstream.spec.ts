@@ -11,8 +11,8 @@ import {
 const drawnOf = (nodes: FlowNodeView[], edges: FlowEdgeView[]) => toDrawnGraph(graph(nodes, edges));
 const scenario = toDrawnGraph(SCENARIO);
 
-function walk(id: string, drawn = scenario) {
-    const result = downstream(drawn, id);
+function walk(ids: string | string[], drawn = scenario) {
+    const result = downstream(drawn, [ids].flat());
     return {
         nodes: result.graph.nodes.map((node) => node.id).sort(),
         edges: result.graph.edges.map((e) => e.key).sort(),
@@ -94,7 +94,36 @@ describe('downstream', () => {
         expect(walk(FIRST.id, drawn)).toEqual(expected([FIRST, OUT, JOIN, back], edges));
     });
 
-    it('is empty for an unknown id', () => {
-        expect(walk('topic:default:gone')).toEqual(expected([], []));
+    it('is the union of the paths of several topics', () => {
+        expect(walk([EU_ORDERS.id, INVOICES.id])).toEqual(expected(
+            [EU_ORDERS, ORDERS, ANALYTICS, INVOICES, EMAIL],
+            [ANALYTICS_READS_EU, EMAIL_READS, ANALYTICS_READS_INVOICES],
+        ));
+    });
+
+    it.each([
+        ['certain first', [FIRST.id, SECOND.id]],
+        ['inferred first', [SECOND.id, FIRST.id]],
+    ])('is certain of a write that any of the paths reaches by certain lineage, %s', (_order, starts) => {
+        const drawn = drawnOf([FIRST, SECOND, OUT, JOIN], [
+            JOIN_READS_FIRST, JOIN_READS_SECOND, JOIN_WRITES,
+            edge('lineage', FIRST.id, OUT.id, { basis: 'transaction', via: JOIN.id }),
+            edge('lineage', SECOND.id, OUT.id, { basis: 'inferred', via: JOIN.id }),
+        ]);
+
+        expect(walk(SECOND.id, drawn).likely).toEqual([edgeKey(JOIN_WRITES)]);
+        expect(walk(starts, drawn).likely).toEqual([]);
+    });
+
+    it('ignores ids that are unknown or not topics', () => {
+        expect(walk(['topic:default:gone', BILLING.id, INVOICES.id])).toEqual(walk(INVOICES.id));
+    });
+
+    it.each([
+        ['no ids', []],
+        ['only an unknown id', ['topic:default:gone']],
+        ['only an application', [BILLING.id]],
+    ])('is empty for %s', (_case, starts) => {
+        expect(walk(starts)).toEqual(expected([], []));
     });
 });

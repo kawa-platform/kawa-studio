@@ -491,7 +491,7 @@ export interface UpdateModuleRequest {
 
 // ── Data flows (admin server, /flows) ———————————————————————
 
-/// Only flows seen this recently are returned; rates do not depend on it.
+/// Only flows seen this recently are returned.
 export type FlowWindow = '15m' | '1h' | '24h' | '7d' | '30d';
 
 export interface FlowIdentityView {
@@ -516,8 +516,6 @@ export interface FlowEdgeView {
     from: string;
     to: string;
     kind: 'writes' | 'reads' | 'lineage';
-    recordsPerSec: number;
-    bytesPerSec: number;
     firstSeen?: string;
     lastSeen?: string;
     group?: string;
@@ -540,8 +538,6 @@ export interface FlowSummaryView {
     window: string;
     generatedAt: string;
     warnings: string[];
-    topFlows: FlowEdgeView[];
-    unidentifiedClients: { node: FlowNodeView; edges: FlowEdgeView[] }[];
     topicsWithoutReader: string[];
     topicsWithoutWriter: string[];
 }

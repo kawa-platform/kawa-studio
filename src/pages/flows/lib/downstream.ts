@@ -1,14 +1,11 @@
 import { familyOf, subgraph, topicFamilies, type DrawnEdge, type DrawnGraph, type DrawnNode } from './graph';
 
-/// Where the data of a topic ends up, through the applications that read it and write on. `likely` holds the
-/// writes edges that are only reached by inferred lineage.
-export function downstream(graph: DrawnGraph, id: string): { graph: DrawnGraph; likely: Set<string> } {
+/// Where the data of these topics ends up, through the applications that read it and write on. `likely` holds
+/// the writes edges that are only reached by inferred lineage.
+export function downstream(graph: DrawnGraph, ids: readonly string[]): { graph: DrawnGraph; likely: Set<string> } {
     const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-    const start = byId.get(id);
-    if (start?.kind !== 'topic') return { graph: { nodes: [], edges: [] }, likely: new Set() };
-
     const members = topicFamilies(graph);
-    const nodes = new Set([id]);
+    const nodes = new Set<string>();
     const edges = new Set<string>();
     const written = new Set<string>();
     const certain = new Set<string>();
@@ -29,8 +26,13 @@ export function downstream(graph: DrawnGraph, id: string): { graph: DrawnGraph; 
         nodes.add(edge.from).add(edge.to);
     };
 
-    // A virtual start stands for itself only.
-    reach(start.physical ? [id] : family(start));
+    for (const id of ids) {
+        const start = byId.get(id);
+        if (start?.kind !== 'topic') continue;
+        nodes.add(id);
+        // A virtual start stands for itself only.
+        reach(start.physical ? [id] : family(start));
+    }
     for (const topic of queue) {
         for (const edge of graph.edges) {
             if (edge.from !== topic) continue;
