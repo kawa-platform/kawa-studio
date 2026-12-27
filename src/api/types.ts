@@ -4,6 +4,16 @@ export type ResourceType = 'topic' | 'group' | 'cluster';
 export type PermissionType = 'allow' | 'deny';
 export type FieldType = 'string' | 'uuid' | 'timestamp' | 'double' | 'int' | 'boolean' | 'enum';
 
+/// GET /cluster: the upstream Kafka cluster as the gateway currently sees it.
+export interface ClusterView {
+    /// The cluster's name in the gateway's bootstrap config.
+    name: string;
+    /// Kafka's own cluster id; `null` while unknown.
+    clusterId: string | null;
+    /// Whether the gateway has a fresh view of the cluster.
+    connected: boolean;
+}
+
 export interface TopicFilter {
     kind: FilterKind;
     expression: string;

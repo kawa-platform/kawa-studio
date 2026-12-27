@@ -2,6 +2,7 @@
 export const keys = {
     topics: () => ['topics'] as const,
     topic: (name: string, type: string) => ['topics', name, type] as const,
+    cluster: () => ['cluster'] as const,
     clusters: () => ['clusters'] as const,
     clients: () => ['clients'] as const,
     schemas: (topic: string) => ['schemas', topic] as const,

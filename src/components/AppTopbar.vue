@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { useCluster } from '@/queries/cluster';
 import { useAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -12,6 +13,25 @@ const initials = computed(() => {
     const parts = name.split(/[._\-\s]+/).filter(Boolean);
     return (parts.length > 1 ? parts[0]![0]! + parts[1]![0]! : name.slice(0, 2)).toUpperCase() || 'A';
 });
+
+const { data: cluster, isError, errorUpdateCount } = useCluster();
+/// A failed poll wins over the data kept from the last success. Without data, a past failure keeps
+/// the pill on unknown while the next poll is in flight.
+const pill = computed(() => {
+    if (isError.value || (!cluster.value && errorUpdateCount?.value)) {
+        return { state: 'unknown', status: 'Status unknown', text: 'Unknown' };
+    }
+    if (!cluster.value) return { state: 'unknown', status: 'Loading', text: '…' };
+    const { name, clusterId, connected } = cluster.value;
+    return {
+        state: connected ? 'connected' : 'disconnected',
+        status: connected ? 'Connected' : 'Disconnected',
+        text: name,
+        clusterId,
+    };
+});
+const tooltip = computed(() =>
+    pill.value.clusterId ? `${pill.value.status} · Cluster ID ${pill.value.clusterId}` : pill.value.status);
 
 const signOut = (): void => {
     auth.logout();
@@ -26,10 +46,10 @@ const signOut = (): void => {
             <i class="ph-duotone ph-caret-right sep" />
             <span class="here">{{ crumb }}</span>
         </nav>
-        <div class="cluster" title="Connected cluster">
-            <span class="dot" />
-            <span class="mono">kafka-prod</span>
-            <span class="region">eu-west-1</span>
+        <div class="cluster" :title="tooltip">
+            <span class="dot" :class="pill.state" aria-hidden="true" />
+            <span class="sr-only">{{ pill.status }}</span>
+            <span class="mono">{{ pill.text }}</span>
         </div>
         <div v-if="auth.isAuthenticated" class="account">
             <span class="avatar" aria-hidden="true">{{ initials }}</span>
@@ -80,7 +100,7 @@ const signOut = (): void => {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex: none;
+    min-width: 0;
     white-space: nowrap;
     padding: 7px 14px;
     border-radius: 999px;
@@ -88,15 +108,19 @@ const signOut = (): void => {
     border: 1px solid var(--panel-line);
     font-size: 12.5px;
 }
-.region { color: var(--faint); }
+.cluster .mono { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .dot {
+    --dot: var(--faint);
     width: 8px;
     height: 8px;
     flex: none;
     border-radius: 50%;
-    background: var(--success);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
+    background: var(--dot);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 22%, transparent);
 }
+.dot.connected { --dot: var(--success); }
+.dot.disconnected { --dot: var(--color-accent-2); }
 
 .account {
     display: flex;
@@ -139,6 +163,6 @@ const signOut = (): void => {
 .sign-out i { font-size: 16px; }
 
 @media (max-width: 760px) {
-    .who, .region, .crumb-root { display: none; }
+    .who, .crumb-root { display: none; }
 }
 </style>
