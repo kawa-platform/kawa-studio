@@ -25,7 +25,7 @@ export function application(
 export function edge(
     kind: FlowEdgeView['kind'], from: string, to: string, extra: Partial<FlowEdgeView> = {},
 ): FlowEdgeView {
-    return { from, to, kind, recordsPerSec: 0, bytesPerSec: 0, firstSeen: FIRST_SEEN, lastSeen: LAST_SEEN, ...extra };
+    return { from, to, kind, firstSeen: FIRST_SEEN, lastSeen: LAST_SEEN, ...extra };
 }
 
 export const ORDERS = topic('orders', { virtual: false });
@@ -47,17 +47,17 @@ export const UNKNOWN: FlowNodeView = {
 };
 
 export const CHECKOUT_WRITES = edge('writes', CHECKOUT.id, ORDERS.id, {
-    recordsPerSec: 2100, bytesPerSec: 530112, firstSeen: '2026-12-01T08:00:00Z',
+    firstSeen: '2026-12-01T08:00:00Z',
 });
-export const BILLING_READS = edge('reads', ORDERS.id, BILLING.id, { group: 'billing', recordsPerSec: 2000, bytesPerSec: 500000 });
-export const BILLING_WRITES = edge('writes', BILLING.id, INVOICES.id, { recordsPerSec: 800, bytesPerSec: 200000 });
+export const BILLING_READS = edge('reads', ORDERS.id, BILLING.id, { group: 'billing' });
+export const BILLING_WRITES = edge('writes', BILLING.id, INVOICES.id);
 export const BILLING_LINEAGE = edge('lineage', ORDERS.id, INVOICES.id, { basis: 'transaction', via: BILLING.id });
-export const EMAIL_READS = edge('reads', INVOICES.id, EMAIL.id, { group: 'email-svc', recordsPerSec: 800, bytesPerSec: 200000 });
-export const ANALYTICS_READS_EU = edge('reads', EU_ORDERS.id, ANALYTICS.id, { group: 'analytics', recordsPerSec: 900, bytesPerSec: 210000 });
-export const ANALYTICS_READS_INVOICES = edge('reads', INVOICES.id, ANALYTICS.id, { group: 'analytics', recordsPerSec: 800, bytesPerSec: 200000 });
-export const LEGACY_WRITES = edge('writes', LEGACY.id, ORDERS_V1.id, { recordsPerSec: 3, bytesPerSec: 900 });
+export const EMAIL_READS = edge('reads', INVOICES.id, EMAIL.id, { group: 'email-svc' });
+export const ANALYTICS_READS_EU = edge('reads', EU_ORDERS.id, ANALYTICS.id, { group: 'analytics' });
+export const ANALYTICS_READS_INVOICES = edge('reads', INVOICES.id, ANALYTICS.id, { group: 'analytics' });
+export const LEGACY_WRITES = edge('writes', LEGACY.id, ORDERS_V1.id);
 export const UNKNOWN_READS = edge('reads', ORDERS.id, UNKNOWN.id, {
-    recordsPerSec: 100, bytesPerSec: 30000, lastSeen: '2026-12-25T11:00:00Z',
+    lastSeen: '2026-12-25T11:00:00Z',
 });
 /// Not part of the scenario, whose lineage is all transactional: added where inferred lineage is needed.
 export const INFERRED_LINEAGE = edge('lineage', INVOICES.id, ORDERS_V1.id, { basis: 'inferred', via: ANALYTICS.id });
@@ -81,8 +81,6 @@ export function summary(extra: Partial<FlowSummaryView> = {}): FlowSummaryView {
         window: '1h',
         generatedAt: LAST_SEEN,
         warnings: [],
-        topFlows: [CHECKOUT_WRITES],
-        unidentifiedClients: [{ node: UNKNOWN, edges: [UNKNOWN_READS] }],
         topicsWithoutReader: [ORDERS_V1.id],
         topicsWithoutWriter: [],
         ...extra,

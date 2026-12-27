@@ -1,6 +1,6 @@
 import type { FlowEdgeView, FlowGraphView, FlowNodeView, FlowSummaryView } from '@/api/types';
 
-export type Badge = 'virtual' | 'unidentified' | 'no reader' | 'no writer';
+export type Badge = 'virtual' | 'unnamed' | 'no reader' | 'no writer';
 
 export type DrawnNode = FlowNodeView & { badges: Badge[] };
 export type DrawnEdge = FlowEdgeView & { key: string };
@@ -13,13 +13,15 @@ export type NodeDetails = {
     groups: string[];
     firstSeen?: string;
     lastSeen?: string;
-    written: { recordsPerSec: number; bytesPerSec: number };
-    read: { recordsPerSec: number; bytesPerSec: number };
     edges: DrawnEdge[];
 };
 
-/// Above this many nodes the graph is only drawn on request. Provisional until gateway #218.
+/// Above this many nodes the graph is only drawn on request.
 export const LARGE_GRAPH = 150;
+
+/// What an unnamed client is; the API calls it unidentified.
+export const UNNAMED_HINT = 'Has no client.id of its own, so it is shown by its login (principal). It may be several applications. '
+    + 'Set client.id in the application to give it a name.';
 
 export function edgeKey(edge: FlowEdgeView): string {
     return JSON.stringify([edge.from, edge.to, edge.kind, edge.group ?? null, edge.via ?? null]);
@@ -30,6 +32,14 @@ export function nodeName(id: string, labels: Readonly<Record<string, string>> = 
     return labels[id] ?? id.replace(/^(topic|app|unidentified):[^:]*:/, '');
 }
 
+export const NO_GROUP = 'consumer group not known';
+
+/// The consumer group of a read, in words. A write has none.
+export function consumerGroup(edge: FlowEdgeView): string | undefined {
+    if (edge.kind !== 'reads') return undefined;
+    return edge.group ? `consumer group ${edge.group}` : NO_GROUP;
+}
+
 export function toDrawnGraph(current: FlowGraphView, summary?: FlowSummaryView): DrawnGraph {
     const noReader = new Set(summary?.topicsWithoutReader);
     const noWriter = new Set(summary?.topicsWithoutWriter);
@@ -37,7 +47,7 @@ export function toDrawnGraph(current: FlowGraphView, summary?: FlowSummaryView):
         nodes: current.nodes.map((n) => {
             const badges: Badge[] = [];
             if (n.virtual) badges.push('virtual');
-            if (n.unidentified) badges.push('unidentified');
+            if (n.unidentified) badges.push('unnamed');
             if (noReader.has(n.id)) badges.push('no reader');
             if (noWriter.has(n.id)) badges.push('no writer');
             return { ...n, badges };
@@ -67,13 +77,9 @@ export function topicId(nodes: readonly FlowNodeView[], name: string): string | 
 const distinct = (values: (string | undefined)[]): string[] =>
     [...new Set(values.filter((v): v is string => !!v))].sort();
 
-const byTime = (values: (string | undefined)[]): string[] =>
+/// Oldest first.
+export const byTime = (values: (string | undefined)[]): string[] =>
     values.filter((v): v is string => !!v).sort((a, b) => Date.parse(a) - Date.parse(b));
-
-const total = (edges: DrawnEdge[]) => ({
-    recordsPerSec: edges.reduce((sum, e) => sum + e.recordsPerSec, 0),
-    bytesPerSec: edges.reduce((sum, e) => sum + e.bytesPerSec, 0),
-});
 
 export function nodeDetails(graph: DrawnGraph, id: string): NodeDetails | null {
     const node = graph.nodes.find((n) => n.id === id);
@@ -92,8 +98,6 @@ export function nodeDetails(graph: DrawnGraph, id: string): NodeDetails | null {
         groups: distinct(edges.map((e) => e.group)),
         firstSeen: byTime(edges.map((e) => e.firstSeen))[0],
         lastSeen: byTime(edges.map((e) => e.lastSeen)).at(-1),
-        written: total(edges.filter((e) => e.kind === 'writes')),
-        read: total(edges.filter((e) => e.kind === 'reads')),
         edges,
     };
 }

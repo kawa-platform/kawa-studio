@@ -15,14 +15,18 @@ export function itemsOf(nodes: readonly DrawnNode[]): Item[] {
     return [...items, ...[...principals].map((p): Item => ({ id: PRINCIPAL + p, kind: 'principal', name: p }))];
 }
 
+/// Whether the name or principal contains the needle, which is lower case.
+export function mentions(item: { name: string; principal?: string }, needle: string): boolean {
+    return [item.name, item.principal].some((text) => text?.toLowerCase().includes(needle));
+}
+
 /// Items whose name or principal contains the query; names starting with it come first.
 export function searchItems(items: readonly Item[], query: string): Item[] {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
-    const matches = (text = ''): boolean => text.toLowerCase().includes(needle);
     const rank = (item: Item): number => (item.name.toLowerCase().startsWith(needle) ? 0 : 1);
     return items
-        .filter((i) => matches(i.name) || matches(i.principal))
+        .filter((i) => mentions(i, needle))
         .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
 }
 

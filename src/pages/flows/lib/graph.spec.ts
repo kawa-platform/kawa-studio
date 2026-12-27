@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    edgeKey, LARGE_GRAPH, nodeDetails, nodeName, principalOf, shapeKey, toDrawnGraph, topicId,
+    consumerGroup, edgeKey, LARGE_GRAPH, nodeDetails, nodeName, principalOf, shapeKey, toDrawnGraph, topicId,
 } from './graph';
 import type { DrawnGraph } from './graph';
 import {
@@ -15,8 +15,8 @@ const badgesOf = (drawn: DrawnGraph, id: string) => drawn.nodes.find((node) => n
 describe('edgeKey', () => {
     const base = edge('reads', 'topic:default:a', 'app:default:p:x', { group: 'g', via: 'app:default:p:y' });
 
-    it('ignores rates and timestamps', () => {
-        expect(edgeKey({ ...base, recordsPerSec: 5, bytesPerSec: 9, lastSeen: LAST_SEEN })).toBe(edgeKey(base));
+    it('ignores timestamps', () => {
+        expect(edgeKey({ ...base, lastSeen: LAST_SEEN })).toBe(edgeKey(base));
     });
 
     it.each([
@@ -30,14 +30,22 @@ describe('edgeKey', () => {
     });
 });
 
+describe('consumerGroup', () => {
+    it('names the group of a read, says when it is not known, and has none for a write', () => {
+        expect(consumerGroup(BILLING_READS)).toBe('consumer group billing');
+        expect(consumerGroup({ ...BILLING_READS, group: undefined })).toBe('consumer group not known');
+        expect(consumerGroup(CHECKOUT_WRITES)).toBeUndefined();
+    });
+});
+
 describe('toDrawnGraph', () => {
-    it('draws every node and edge, badging virtual topics and unidentified applications', () => {
+    it('draws every node and edge, badging virtual topics and unnamed applications', () => {
         const drawn = toDrawnGraph(SCENARIO);
 
         expect(ids(drawn)).toEqual(SCENARIO.nodes.map((node) => node.id).sort());
         expect(drawn.edges.map((e) => e.key)).toEqual(SCENARIO.edges.map(edgeKey));
         expect(badgesOf(drawn, EU_ORDERS.id)).toEqual(['virtual']);
-        expect(badgesOf(drawn, UNKNOWN.id)).toEqual(['unidentified']);
+        expect(badgesOf(drawn, UNKNOWN.id)).toEqual(['unnamed']);
         expect(badgesOf(drawn, ORDERS.id)).toEqual([]);
     });
 
@@ -112,8 +120,8 @@ describe('nodeDetails', () => {
         expect(details.groups).toEqual(['billing']);
         expect(details.firstSeen).toBe(CHECKOUT_WRITES.firstSeen);
         expect(details.lastSeen).toBe(UNKNOWN_READS.lastSeen);
-        expect(details.written).toEqual({ recordsPerSec: 2100, bytesPerSec: 530112 });
-        expect(details.read).toEqual({ recordsPerSec: 2100, bytesPerSec: 530000 });
+        expect(details).not.toHaveProperty('written');
+        expect(details).not.toHaveProperty('read');
         expect(keysOf(details.edges)).toEqual(keysOf([CHECKOUT_WRITES, BILLING_READS, BILLING_LINEAGE, UNKNOWN_READS]));
     });
 
@@ -123,8 +131,6 @@ describe('nodeDetails', () => {
         expect(details.principals).toEqual(['email']);
         expect(details.clientIds).toEqual(['email-svc']);
         expect(details.groups).toEqual(['email-svc']);
-        expect(details.written).toEqual({ recordsPerSec: 0, bytesPerSec: 0 });
-        expect(details.read).toEqual({ recordsPerSec: 800, bytesPerSec: 200000 });
     });
 
     it('is null for a node that is not in the graph', () => {
@@ -135,10 +141,10 @@ describe('nodeDetails', () => {
 describe('shapeKey', () => {
     const drawn = toDrawnGraph(SCENARIO);
 
-    it('ignores rates, timestamps, badges and order', () => {
+    it('ignores timestamps, badges and order', () => {
         const refreshed = toDrawnGraph(graph(
             [...SCENARIO.nodes].reverse(),
-            [...SCENARIO.edges].reverse().map((e) => ({ ...e, recordsPerSec: e.recordsPerSec + 1, lastSeen: '2026-12-26T00:00:00Z' })),
+            [...SCENARIO.edges].reverse().map((e) => ({ ...e, lastSeen: '2026-12-26T00:00:00Z' })),
         ), summary());
 
         expect(shapeKey(refreshed)).toBe(shapeKey(drawn));

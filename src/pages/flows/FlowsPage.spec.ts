@@ -75,7 +75,7 @@ vi.mock('./components/FlowCanvas.vue', () => ({
     __esModule: true,
     default: {
         name: 'FlowCanvas',
-        props: ['graph', 'selected', 'viewKey', 'labels', 'marked', 'faded', 'likely'],
+        props: ['graph', 'selected', 'viewKey', 'path', 'labels', 'marked', 'faded', 'likely'],
         emits: ['select'],
         template: '<div data-canvas />',
     },
@@ -152,7 +152,8 @@ describe('FlowsPage', () => {
         const wrapper = await mountPage();
 
         expect(wrapper.get('h1').text()).toBe('Data flows');
-        expect(wrapper.get('.lede').text()).toBe('See who writes and reads your topics, and where the data goes.');
+        expect(wrapper.get('.lede').text()).toBe('See who writes and reads your topics, and where the data goes. '
+            + 'Choose a topic or application to see what is around it.');
         expect(wrapper.find('nav').exists()).toBe(false);
         const window = wrapper.get('select[aria-label="Time window"]');
         expect((window.element as HTMLSelectElement).value).toBe('1h');
@@ -256,15 +257,17 @@ describe('FlowsPage', () => {
 
 describe('FlowsPage canvas', () => {
     it('starts blank, with suggestions that add to the canvas', async () => {
+        mocks.state.graph = { ...SCENARIO, generatedAt: '2026-12-25T12:00:00Z' };
         const wrapper = await mountPage();
 
         expect(shown(wrapper)).toEqual(['start']);
-        expect(wrapper.get('[data-state="start"]').text())
-            .toContain('Add a topic, application or principal to see what is around it');
+        expect(wrapper.findComponent(FlowSearch).exists()).toBe(false);
+        expect(wrapper.find('input[aria-label="Filter by name"]').exists()).toBe(true);
+        expect(wrapper.findAll('select[aria-label="Time window"]')).toHaveLength(1);
         expect(chips(wrapper)).toEqual([]);
         expect(wrapper.find('button[data-clear]').exists()).toBe(false);
         const suggestions = wrapper.findComponent(FlowSuggestions);
-        expect(suggestions.props('summary')).toEqual(summary());
+        expect(suggestions.props('now')).toBe('2026-12-25T12:00:00Z');
         expect((suggestions.props('graph') as DrawnGraph).nodes).toHaveLength(SCENARIO.nodes.length);
 
         suggestions.vm.$emit('add', ORDERS.id);
@@ -272,6 +275,9 @@ describe('FlowsPage canvas', () => {
 
         expect(shown(wrapper)).toEqual(['canvas']);
         expect(chips(wrapper)).toHaveLength(1);
+        expect(wrapper.get('.lede').text()).toBe('See who writes and reads your topics, and where the data goes.');
+        expect(wrapper.findComponent(FlowSearch).exists()).toBe(true);
+        expect(wrapper.findAll('select[aria-label="Time window"]')).toHaveLength(1);
     });
 
     it('names the window when it has no traffic at all, without suggestions', async () => {
@@ -282,18 +288,19 @@ describe('FlowsPage canvas', () => {
         expect(shown(wrapper)).toEqual(['start']);
         expect(wrapper.get('[data-state="start"]').text()).toContain('No traffic in the last 15 minutes');
         expect(wrapper.findComponent(FlowSuggestions).exists()).toBe(false);
+        expect(wrapper.findComponent(FlowSearch).exists()).toBe(true);
     });
 
     it('adds what is searched for, and no longer offers it', async () => {
-        const wrapper = await mountPage();
+        const wrapper = await mountPage(showing(CHECKOUT.id));
         expect(searchable(wrapper)).toContain(ORDERS.id);
 
         await wrapper.get('input[aria-label="Add to canvas"]').setValue('orders');
         await click(wrapper, 'button[data-result]');
 
         expect(wrapper.vm.$router.currentRoute.value.fullPath).toContain('show=');
-        expect(chips(wrapper)).toHaveLength(1);
-        expect(chips(wrapper)[0]).toContain('orders');
+        expect(chips(wrapper)).toHaveLength(2);
+        expect(chips(wrapper)[1]).toContain('orders');
         expect(searchable(wrapper)).not.toContain(ORDERS.id);
         expect(searchable(wrapper)).toContain(INVOICES.id);
     });
@@ -309,7 +316,7 @@ describe('FlowsPage canvas', () => {
         expect(setOf(wrapper, 'marked')).toEqual(ids(ORDERS, ORDERS_V1));
         expect(setOf(wrapper, 'faded')).toEqual([]);
         expect(setOf(wrapper, 'likely')).toEqual([]);
-        expect(wrapper.find('[data-following]').exists()).toBe(false);
+        expect(canvas(wrapper).props('path')).toBeFalsy();
         expect(wrapper.find('[data-legend]').exists()).toBe(false);
     });
 
@@ -382,13 +389,38 @@ describe('FlowsPage canvas', () => {
     });
 });
 
-describe('FlowsPage following', () => {
-    const followed = (id: string) => `${showing(id)}&follow=${id}`;
+const downstreamOf = (...ids: string[]) => `${showing(...ids)}&view=downstream`;
+const viewSwitch = (wrapper: Page) => wrapper.find('[data-view-switch]');
+const pressed = (wrapper: Page) => viewSwitch(wrapper).findAll('button[aria-pressed="true"]')
+    .map((button) => button.attributes('data-view'));
 
-    it('adds where the data goes and fades the rest', async () => {
-        const wrapper = await mountPage(followed(ORDERS.id));
+describe('FlowsPage view switch', () => {
+    it('offers direct connections and everything downstream for a topic chip', async () => {
+        const wrapper = await mountPage(showing(ORDERS.id));
 
-        expect(wrapper.get('[data-following]').text()).toContain('Following the data from orders');
+        expect(viewSwitch(wrapper).attributes()).toMatchObject({ role: 'group', 'aria-label': 'What to show' });
+        expect(viewSwitch(wrapper).findAll('button').map((b) => [b.attributes('data-view'), b.text()]))
+            .toEqual([['direct', 'Direct connections'], ['downstream', 'Everything downstream']]);
+        expect(pressed(wrapper)).toEqual(['direct']);
+    });
+
+    it.each([
+        ['no chip', '/flows'],
+        ['an application chip', showing(CHECKOUT.id)],
+        ['a principal chip', showing('principal:batch')],
+        ['a topic chip without traffic', showing('topic:default:gone', CHECKOUT.id)],
+        ['only missing chips', showing('topic:default:gone')],
+    ])('has no switch for %s', async (_case, url) => {
+        expect(viewSwitch(await mountPage(url)).exists()).toBe(false);
+    });
+
+    it('adds where the data goes and fades the rest, and goes back', async () => {
+        const wrapper = await mountPage(showing(ORDERS.id));
+
+        await click(wrapper, 'button[data-view="downstream"]');
+
+        expect(wrapper.vm.$router.currentRoute.value.query.view).toBe('downstream');
+        expect(pressed(wrapper)).toEqual(['downstream']);
         expect(wrapper.get('[data-legend]').text()).toBe(
             'Solid: certain. Dotted: likely, the application may not pass this data on.');
         expect(nodeIds(wrapper)).toEqual(ids(ORDERS, EU_ORDERS, CHECKOUT, BILLING, UNKNOWN, ANALYTICS, INVOICES, EMAIL));
@@ -398,28 +430,81 @@ describe('FlowsPage following', () => {
         ].map(edgeKey).sort());
         expect(setOf(wrapper, 'faded')).toEqual([CHECKOUT.id, edgeKey(CHECKOUT_WRITES)].sort());
         expect(setOf(wrapper, 'likely')).toEqual([]);
+        expect(canvas(wrapper).props('path')).toBeTruthy();
+
+        await click(wrapper, 'button[data-view="direct"]');
+
+        expect(pressed(wrapper)).toEqual(['direct']);
+        expect(wrapper.find('[data-legend]').exists()).toBe(false);
+        expect(nodeIds(wrapper)).not.toContain(INVOICES.id);
+        expect(setOf(wrapper, 'faded')).toEqual([]);
+        expect(canvas(wrapper).props('path')).toBeFalsy();
+    });
+
+    it('follows every topic chip, and changes the path with them', async () => {
+        const wrapper = await mountPage(downstreamOf(EU_ORDERS.id));
+        const before = canvas(wrapper).props('path');
+
+        await wrapper.vm.$router.push(downstreamOf(EU_ORDERS.id, INVOICES.id));
+        await settle();
+
+        expect(canvas(wrapper).props('path')).toBeTruthy();
+        expect(canvas(wrapper).props('path')).not.toEqual(before);
+        expect(nodeIds(wrapper)).toEqual(expect.arrayContaining(ids(EU_ORDERS, ANALYTICS, INVOICES, EMAIL, BILLING)));
+        const faded = setOf(wrapper, 'faded');
+        expect(faded).toEqual(expect.arrayContaining([BILLING.id, edgeKey(BILLING_WRITES)]));
+        for (const onPath of [ANALYTICS.id, EMAIL.id, edgeKey(ANALYTICS_READS_EU), edgeKey(EMAIL_READS)]) {
+            expect(faded).not.toContain(onPath);
+        }
     });
 
     it('hands the canvas what is only likely', async () => {
         const writes = edge('writes', ANALYTICS.id, ORDERS_V1.id);
         mocks.state.graph = graph(SCENARIO.nodes, [...SCENARIO.edges, writes, INFERRED_LINEAGE]);
 
-        const wrapper = await mountPage(followed(INVOICES.id));
+        const wrapper = await mountPage(downstreamOf(INVOICES.id));
 
         expect(setOf(wrapper, 'likely')).toEqual([edgeKey(writes)]);
     });
 
-    it('stops following, keeping the chips', async () => {
-        const wrapper = await mountPage(followed(ORDERS.id));
-        const stop = wrapper.get('button[data-stop]');
-        expect(stop.text()).toBe('Stop following');
+    it('is direct when the chosen view has no topic to follow', async () => {
+        const wrapper = await mountPage(downstreamOf(CHECKOUT.id));
 
-        await click(wrapper, 'button[data-stop]');
+        expect(viewSwitch(wrapper).exists()).toBe(false);
+        expect(wrapper.find('[data-legend]').exists()).toBe(false);
+        expect(nodeIds(wrapper)).toEqual(ids(CHECKOUT, ORDERS));
+        expect(setOf(wrapper, 'faded')).toEqual([]);
+        expect(setOf(wrapper, 'likely')).toEqual([]);
+        expect(canvas(wrapper).props('path')).toBeFalsy();
+    });
+
+    it('is offered while the graph is too large to draw unasked', async () => {
+        mocks.state.graph = readBy(150);
+
+        const wrapper = await mountPage(showing(ORDERS.id));
+
+        expect(shown(wrapper)).toEqual(['large']);
+        expect(viewSwitch(wrapper).exists()).toBe(true);
+    });
+
+    it('closes the side panel when everything downstream is chosen', async () => {
+        const wrapper = await mountPage(showing(ORDERS.id));
+        await select(wrapper, ORDERS.id);
+
+        await click(wrapper, 'button[data-view="downstream"]');
+
+        expect(panel(wrapper).exists()).toBe(false);
+        expect(canvas(wrapper).props('selected')).toBeNull();
+    });
+
+    it('has no following banner or button', async () => {
+        const wrapper = await mountPage(downstreamOf(ORDERS.id));
+        await select(wrapper, INVOICES.id);
 
         expect(wrapper.find('[data-following]').exists()).toBe(false);
-        expect(chips(wrapper)).toHaveLength(1);
-        expect(nodeIds(wrapper)).not.toContain(INVOICES.id);
-        expect(setOf(wrapper, 'faded')).toEqual([]);
+        expect(wrapper.find('[data-stop]').exists()).toBe(false);
+        expect(panel(wrapper).find('button[data-add]').exists()).toBe(true);
+        expect(wrapper.find('[data-follow]').exists()).toBe(false);
     });
 });
 
@@ -461,28 +546,6 @@ describe('FlowsPage side panel', () => {
 
         expect(chips(wrapper)).toHaveLength(2);
         expect(setOf(wrapper, 'marked')).toEqual(ids(ORDERS, CHECKOUT));
-    });
-
-    it('follows the data of a selected topic, adding it to the canvas', async () => {
-        const wrapper = await mountPage(showing(CHECKOUT.id));
-        await select(wrapper, ORDERS.id);
-        expect(panel(wrapper).get('button[data-follow]').text()).toBe('Follow the data');
-
-        await click(wrapper, '[data-node-panel] button[data-follow]');
-
-        expect(wrapper.get('[data-following]').text()).toContain('orders');
-        expect(chips(wrapper)).toHaveLength(2);
-        expect(nodeIds(wrapper)).toContain(INVOICES.id);
-        expect(panel(wrapper).exists()).toBe(false);
-        expect(canvas(wrapper).props('selected')).toBeNull();
-    });
-
-    it('offers no following for the followed topic', async () => {
-        const wrapper = await mountPage(`${showing(ORDERS.id)}&follow=${ORDERS.id}`);
-
-        await select(wrapper, ORDERS.id);
-
-        expect(panel(wrapper).find('button[data-follow]').exists()).toBe(false);
     });
 
     it('shows the details of an item that is not drawn, from the whole graph', async () => {

@@ -2,22 +2,27 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { ApiError } from '@/api/error';
 import { useModuleState } from '@/pages/modules/queries';
+import FlowScope from './components/FlowScope.vue';
 import FlowSearch from './components/FlowSearch.vue';
 import FlowSidePanel from './components/FlowSidePanel.vue';
 import FlowSuggestions from './components/FlowSuggestions.vue';
 import { around, nodesFor } from './lib/around';
 import { chipOf, itemsOf, type Item } from './lib/chips';
 import { downstream } from './lib/downstream';
-import { LARGE_GRAPH, nodeDetails, nodeName, subgraph, toDrawnGraph, type DrawnGraph } from './lib/graph';
+import { LARGE_GRAPH, nodeDetails, subgraph, toDrawnGraph, type DrawnGraph } from './lib/graph';
 import { useFlowGraph, useFlowSummary } from './queries';
-import { useFlowView, windowLabel, WINDOWS } from './useFlowView';
+import { useFlowView, windowLabel, type ViewMode } from './useFlowView';
 
 /// Loaded on demand: it carries the canvas and layout libraries.
 const FlowCanvas = defineAsyncComponent(() => import('./components/FlowCanvas.vue'));
 
 const ICONS: Record<Item['kind'], string> = { topic: 'ph-stack', application: 'ph-app-window', principal: 'ph-user' };
+const VIEWS: { value: ViewMode; label: string }[] = [
+    { value: 'direct', label: 'Direct connections' },
+    { value: 'downstream', label: 'Everything downstream' },
+];
 
-const { window: chosen, cluster, shown, following, add, remove, clear, follow, stopFollowing } = useFlowView();
+const { window: chosen, cluster, shown, view, add, remove, clear, setView } = useFlowView();
 
 const moduleState = useModuleState('data-flows');
 const on = computed(() => moduleState.value === 'on');
@@ -38,8 +43,13 @@ const chips = computed(() => shown.value.map((id) => chipOf(id, items.value)));
 const labels = computed(() => Object.fromEntries(drawn.value.nodes.map((n) => [n.id, n.label])));
 const period = computed(() => windowLabel(chosen.value).toLowerCase());
 
-const followed = computed(() => (shown.value.length ? following.value : ''));
-const walked = computed(() => (followed.value ? downstream(drawn.value, followed.value) : null));
+/// The topic chips with traffic, whose data can be followed. Sorted, so that only another set is another path.
+const topics = computed(() => drawn.value.nodes
+    .filter((n) => n.kind === 'topic' && shown.value.includes(n.id))
+    .map((n) => n.id)
+    .sort());
+const walked = computed(() => (view.value === 'downstream' && topics.value.length ? downstream(drawn.value, topics.value) : null));
+const path = computed(() => (walked.value ? JSON.stringify(topics.value) : ''));
 
 const visible = computed<DrawnGraph>(() => {
     const near = around(drawn.value, shown.value);
@@ -76,6 +86,9 @@ const state = computed(() => {
     return 'canvas';
 });
 
+/// The start page with traffic is a table, which brings its own search and controls row.
+const tabled = computed(() => state.value === 'start' && drawn.value.nodes.length > 0);
+
 const warnings = computed(() => (state.value === 'off' ? [] : [
     ...(graph.data.value?.warnings ?? []),
     ...(summary.error.value && !summary.data.value ? ['Some details could not be loaded.'] : []),
@@ -85,6 +98,8 @@ const clusters = computed(() => [...new Set([
     ...(graph.data.value?.nodes.map((n) => n.virtualCluster) ?? []),
     ...(cluster.value ? [cluster.value] : []),
 ])].sort());
+
+const switchable = computed(() => !!topics.value.length && (state.value === 'canvas' || state.value === 'large'));
 
 const selected = ref<string | null>(null);
 const details = computed(() => (selected.value && (state.value === 'canvas' || state.value === 'large')
@@ -101,29 +116,28 @@ watch(visible, (next) => {
     drawnBefore = now;
 }, { immediate: true });
 
-/// The panel closes, so that the whole path gets the width.
-function followData(id: string): void {
-    selected.value = null;
-    follow(id);
+/// Going downstream closes the panel, so that the whole path gets the width.
+function chooseView(mode: ViewMode): void {
+    if (mode === 'downstream') selected.value = null;
+    setView(mode);
 }
 
-const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, shown.value, following.value]));
+const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, shown.value, view.value]));
 </script>
 
 <template>
     <div>
-        <h1>Data flows</h1>
-        <p class="lede">See who writes and reads your topics, and where the data goes.</p>
+        <div class="head">
+            <h1>Data flows</h1>
+            <p class="lede">
+                See who writes and reads your topics, and where the data goes.
+                <template v-if="tabled">Choose a topic or application to see what is around it.</template>
+            </p>
+        </div>
 
-        <div class="controls">
-            <FlowSearch class="search" :items="addable" @add="add" />
-            <select v-model="chosen" class="input" aria-label="Time window">
-                <option v-for="w in WINDOWS" :key="w.value" :value="w.value">{{ w.label }}</option>
-            </select>
-            <select v-if="clusters.length > 1 || cluster" v-model="cluster" class="input" aria-label="Virtual cluster">
-                <option value="">All virtual clusters</option>
-                <option v-for="name in clusters" :key="name" :value="name">{{ name }}</option>
-            </select>
+        <div v-if="!tabled" class="controls">
+            <FlowSearch :items="addable" @add="add" />
+            <FlowScope v-model:window="chosen" v-model:cluster="cluster" :clusters="clusters" />
         </div>
 
         <div v-if="chips.length" class="chips">
@@ -145,10 +159,20 @@ const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, show
             <i class="ph-duotone ph-warning" />{{ warning }}
         </p>
 
-        <div v-if="followed && state !== 'off'" class="following" data-following>
-            <strong>Following the data from {{ nodeName(followed, labels) }}</strong>
-            <button type="button" class="btn btn-secondary" data-stop @click="stopFollowing()">Stop following</button>
-            <span class="muted" data-legend>Solid: certain. Dotted: likely, the application may not pass this data on.</span>
+        <div v-if="switchable" class="view">
+            <div class="seg" role="group" aria-label="What to show" data-view-switch>
+                <button
+                    v-for="o in VIEWS"
+                    :key="o.value"
+                    type="button"
+                    class="seg-opt"
+                    :data-view="o.value"
+                    :aria-pressed="view === o.value"
+                    :data-state="view === o.value ? 'active' : 'inactive'"
+                    @click="chooseView(o.value)"
+                >{{ o.label }}</button>
+            </div>
+            <span v-if="walked" class="muted" data-legend>Solid: certain. Dotted: likely, the application may not pass this data on.</span>
         </div>
 
         <div v-if="state === 'off'" class="empty" data-state="off">
@@ -164,12 +188,13 @@ const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, show
             <h4>The flows could not be loaded</h4>
             <p class="muted">{{ graph.error.value?.message }}</p>
         </div>
+        <div v-else-if="tabled" data-state="start">
+            <FlowSuggestions :graph="drawn" :now="graph.data.value!.generatedAt" @add="add">
+                <FlowScope v-model:window="chosen" v-model:cluster="cluster" :clusters="clusters" />
+            </FlowSuggestions>
+        </div>
         <div v-else-if="state === 'start'" class="empty" data-state="start">
-            <h4 v-if="!drawn.nodes.length">No traffic in the {{ period }}</h4>
-            <template v-else>
-                <h4>Add a topic, application or principal to see what is around it</h4>
-                <FlowSuggestions :summary="summary.data.value" :graph="drawn" @add="add" />
-            </template>
+            <h4>No traffic in the {{ period }}</h4>
         </div>
         <div v-else-if="state === 'missing'" class="empty" data-state="missing">
             <i class="ph-duotone ph-flow-arrow" />
@@ -186,7 +211,7 @@ const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, show
                 :graph="visible"
                 :selected="selected"
                 :view-key="viewKey"
-                :path="followed"
+                :path="path"
                 :marked="marked"
                 :faded="faded"
                 :likely="likely"
@@ -204,13 +229,6 @@ const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, show
                     <button v-if="!shown.includes(details.node.id)" type="button" class="btn btn-secondary" data-add @click="add(details.node.id)">
                         Add to canvas
                     </button>
-                    <button
-                        v-if="details.node.kind === 'topic' && details.node.id !== following"
-                        type="button"
-                        class="btn btn-secondary"
-                        data-follow
-                        @click="followData(details.node.id)"
-                    >Follow the data</button>
                 </template>
             </FlowSidePanel>
         </div>
@@ -218,9 +236,8 @@ const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, show
 </template>
 
 <style scoped>
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 10px; }
-.search { flex: 1 1 280px; }
-.controls select { width: auto; }
+.head { margin-bottom: 18px; }
+.controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
 .chips ul { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .chip {
@@ -247,8 +264,7 @@ const viewKey = computed(() => JSON.stringify([chosen.value, cluster.value, show
 .chip-remove:hover { background: var(--row-hover); color: var(--color-text); }
 .chip-remove:focus-visible { outline: 2px solid var(--color-accent); }
 .warning { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; color: color-mix(in srgb, var(--warning) 75%, var(--color-text)); }
-.following { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; font-size: 13px; overflow-wrap: anywhere; }
-.following .muted { flex-basis: 100%; }
+.view { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; font-size: 13px; }
 .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .body.with-panel { grid-template-columns: minmax(0, 1fr) 320px; }
 .side { max-height: clamp(420px, calc(100vh - 340px), 760px); }

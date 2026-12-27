@@ -57,6 +57,7 @@ function clear(): void {
             @input="open = true"
             @keydown.enter.prevent="addFirst"
         >
+        <i class="ph-duotone ph-magnifying-glass" aria-hidden="true" />
         <p class="sr-only" role="status">{{ announcement }}</p>
         <!-- Keeps the focus on the input, so that a click lands before the results close. -->
         <div v-if="open && query.trim()" class="drop" @mousedown.prevent>
@@ -76,8 +77,9 @@ function clear(): void {
 </template>
 
 <style scoped>
-.search { position: relative; }
-.search > .input { width: 100%; }
+.search { position: relative; width: 320px; max-width: 100%; }
+.search > .input { padding-left: 31px; font-size: 13px; width: 100%; box-sizing: border-box; }
+.search > i { position: absolute; left: 9px; top: 9px; font-size: 16px; color: var(--faint); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .drop {
     position: absolute;

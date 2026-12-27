@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import FlowSidePanel from './FlowSidePanel.vue';
-import { edgeKey, type NodeDetails } from '../lib/graph';
+import { edgeKey, UNNAMED_HINT, type NodeDetails } from '../lib/graph';
 import { BILLING_READS, CHECKOUT, CHECKOUT_WRITES, ORDERS } from '../lib/graph.fixtures';
 
 const details: NodeDetails = {
@@ -11,8 +11,6 @@ const details: NodeDetails = {
     groups: ['billing'],
     firstSeen: CHECKOUT_WRITES.firstSeen,
     lastSeen: CHECKOUT_WRITES.lastSeen,
-    written: { recordsPerSec: 2100, bytesPerSec: 530112 },
-    read: { recordsPerSec: 812, bytesPerSec: 7000 },
     edges: [CHECKOUT_WRITES, BILLING_READS].map((edge) => ({ ...edge, key: edgeKey(edge) })),
 };
 
@@ -23,15 +21,16 @@ const rowOf = (wrapper: ReturnType<typeof mountPanel>, name: string) =>
     wrapper.findAll('[data-edge]').find((row) => row.get('button').text().includes(name))!;
 
 describe('FlowSidePanel', () => {
-    it('lists who uses the node and its rates in both units', () => {
-        const text = mountPanel().get('aside[data-node-panel]').text();
+    it('lists who uses the node and when it was seen, without rates', () => {
+        const wrapper = mountPanel();
+        const text = wrapper.get('aside[data-node-panel]').text();
 
-        for (const expected of [
-            'billing', 'checkout', 'checkout-svc-1', 'checkout-svc-2',
-            '2.1k/s', '530 kB/s', '812/s', '7.0 kB/s',
-        ]) {
+        for (const expected of ['billing', 'checkout', 'checkout-svc-1', 'checkout-svc-2']) {
             expect(text).toContain(expected);
         }
+        expect(wrapper.findAll('dt').map((term) => term.text()))
+            .toEqual(['Principals', 'Client ids', 'Consumer groups', 'First seen', 'Last seen']);
+        expect(text).not.toMatch(/\/s\b/);
     });
 
     it('puts the actions it is given under the header', () => {
@@ -48,17 +47,42 @@ describe('FlowSidePanel', () => {
         expect(follows(action, wrapper.get('dl').element)).toBe(true);
     });
 
-    it('has a row per edge with the other node, its rates and group', () => {
+    it('explains an unnamed client between the header and the actions, and no other node', () => {
+        expect(mountPanel().find('[data-hint]').exists()).toBe(false);
+
+        const wrapper = mount(FlowSidePanel, {
+            props: { details: { ...details, node: { ...details.node, unidentified: true } } },
+            slots: { actions: '<button data-action>Act</button>' },
+        });
+
+        const hint = wrapper.get('[data-hint]');
+        expect(hint.text()).toBe(UNNAMED_HINT);
+        expect(wrapper.get('header').element.nextElementSibling).toBe(hint.element);
+        expect(hint.element.nextElementSibling?.querySelector('[data-action]')).not.toBeNull();
+    });
+
+    it('has a row per edge with the other node, its group and when it was seen', () => {
         const wrapper = mountPanel();
         const checkout = rowOf(wrapper, CHECKOUT.label).text();
         const billing = rowOf(wrapper, 'billing').text();
 
         expect(wrapper.findAll('[data-edge]')).toHaveLength(2);
-        expect(checkout).toContain('2.1k/s');
-        expect(checkout).toContain('530 kB/s');
-        expect(billing).toContain('2k/s');
-        expect(billing).toContain('500 kB/s');
-        expect(billing).toContain('billing');
+        expect(billing).toContain('consumer group billing');
+        expect(checkout).not.toContain('consumer group');
+        for (const row of [checkout, billing]) {
+            expect(row).toContain('first ');
+            expect(row).toContain('last ');
+            expect(row).not.toMatch(/\/s\b/);
+        }
+    });
+
+    it('says when the consumer group of a read is not known', () => {
+        const read = { ...BILLING_READS, group: undefined };
+        const wrapper = mount(FlowSidePanel, {
+            props: { details: { ...details, edges: [{ ...read, key: edgeKey(read) }] } },
+        });
+
+        expect(wrapper.get('[data-edge]').text()).toContain('consumer group not known');
     });
 
     it('selects the node at the other end and closes', async () => {

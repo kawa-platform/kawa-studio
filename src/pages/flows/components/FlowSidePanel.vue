@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { nodeName, type DrawnEdge, type NodeDetails } from '../lib/graph';
-import { formatRate } from '../lib/rates';
+import { nodeName, NO_GROUP, UNNAMED_HINT, type DrawnEdge, type NodeDetails } from '../lib/graph';
 import { formatSeen } from '../lib/time';
 
 const props = defineProps<{ details: NodeDetails; labels?: Record<string, string> }>();
@@ -13,9 +12,6 @@ const relation = (edge: DrawnEdge): string => {
     if (edge.kind === 'writes') return outgoing ? 'writes to' : 'written by';
     return outgoing ? 'read by' : 'reads from';
 };
-
-const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
-    `${formatRate(rate.recordsPerSec, 'records')} · ${formatRate(rate.bytesPerSec, 'bytes')}`;
 </script>
 
 <template>
@@ -26,13 +22,14 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
                 <i class="ph-duotone ph-x" />
             </button>
         </header>
+        <p v-if="details.node.unidentified" class="hint muted" data-hint>{{ UNNAMED_HINT }}</p>
         <div class="actions"><slot name="actions" /></div>
 
         <dl>
             <template v-for="list in [
                 { title: 'Principals', values: details.principals },
                 { title: 'Client ids', values: details.clientIds },
-                { title: 'Groups', values: details.groups },
+                { title: 'Consumer groups', values: details.groups },
             ]" :key="list.title">
                 <dt>{{ list.title }}</dt>
                 <dd>
@@ -44,10 +41,6 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
             <dd><time :datetime="details.firstSeen" :title="details.firstSeen">{{ formatSeen(details.firstSeen) }}</time></dd>
             <dt>Last seen</dt>
             <dd><time :datetime="details.lastSeen" :title="details.lastSeen">{{ formatSeen(details.lastSeen) }}</time></dd>
-            <dt>Written</dt>
-            <dd>{{ rates(details.written) }}</dd>
-            <dt>Read</dt>
-            <dd>{{ rates(details.read) }}</dd>
         </dl>
 
         <h3>Flows</h3>
@@ -57,8 +50,8 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
                     <span class="muted">{{ relation(edge) }}</span>
                     <button type="button" class="other" @click="emit('select', other(edge))">{{ nodeName(other(edge), labels) }}</button>
                 </div>
-                <div>{{ rates(edge) }}</div>
-                <div v-if="edge.group">group <span class="mono">{{ edge.group }}</span></div>
+                <div v-if="edge.group">consumer group <span class="mono">{{ edge.group }}</span></div>
+                <div v-else-if="edge.kind === 'reads'" class="muted">{{ NO_GROUP }}</div>
                 <div class="muted">
                     first <time :datetime="edge.firstSeen" :title="edge.firstSeen">{{ formatSeen(edge.firstSeen) }}</time>,
                     last <time :datetime="edge.lastSeen" :title="edge.lastSeen">{{ formatSeen(edge.lastSeen) }}</time>
@@ -79,10 +72,11 @@ const rates = (rate: { recordsPerSec: number; bytesPerSec: number }): string =>
 }
 header { display: flex; align-items: center; gap: 8px; }
 h2 { font-size: 16px; margin: 0 auto 0 0; overflow-wrap: anywhere; }
+.hint { margin: 8px 0 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .actions:empty { display: none; }
 h3 { font-size: 13px; margin: 16px 0 8px; }
-dl { display: grid; grid-template-columns: 90px 1fr; gap: 6px 10px; margin: 12px 0 0; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 10px; margin: 12px 0 0; }
 dt { color: var(--faint); }
 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 ul { list-style: none; margin: 0; padding: 0; }

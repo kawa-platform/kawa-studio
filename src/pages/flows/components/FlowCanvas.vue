@@ -5,8 +5,7 @@ import '@vue-flow/core/dist/style.css';
 // elkjs is dual licensed; kawa-studio uses it under its GPL-3.0-or-later option.
 import ELK, { type ElkNode } from 'elkjs/lib/elk-api.js';
 import elkWorkerUrl from 'elkjs/lib/elk-worker.min.js?url';
-import { nodeName, shapeKey, type DrawnEdge, type DrawnGraph } from '../lib/graph';
-import { edgeLook, formatRate, type EdgeLook } from '../lib/rates';
+import { consumerGroup, nodeName, shapeKey, type DrawnEdge, type DrawnGraph } from '../lib/graph';
 import { formatSeen } from '../lib/time';
 
 /// `viewKey` changes when the user changes what is shown; a new layout that follows is fitted to the view.
@@ -28,7 +27,8 @@ const NODE = { width: 160, height: 58 };
 /// The automatic fit stops here, so that names stay readable.
 const READABLE_ZOOM = 0.7;
 const FIT_PADDING = 0.05;
-const LABEL_MAX_WIDTH = 100;
+const LABEL_MAX_WIDTH = 180;
+const ARROW = { length: 6, half: 2.5 };
 /// How long after a change by the user a new layout still counts as caused by it; shorter than a refresh.
 const USER_CHANGE_MS = 10_000;
 
@@ -57,7 +57,6 @@ const names = computed<Record<string, string>>(() => ({
     ...props.labels,
     ...Object.fromEntries(props.graph.nodes.map((n) => [n.id, n.label])),
 }));
-const max = computed(() => Math.max(0, ...props.graph.edges.map((e) => e.bytesPerSec)));
 /// By key: the layout and the canvas need unique ids.
 const drawn = computed(() => new Map(props.graph.edges.map((e) => [e.key, e])));
 /// The thin lines joining a virtual topic to its physical one.
@@ -68,20 +67,13 @@ const connectors = computed(() => {
         : []));
 });
 
-/// A label as drawn: the rate and below it the group.
-function labelLines(edge: DrawnEdge, look: EdgeLook): string[] {
-    const suffix = ` · ${edge.group}`;
-    if (edge.kind === 'reads' && edge.group && look.label.endsWith(suffix)) {
-        return [look.label.slice(0, -suffix.length), edge.group];
-    }
-    return [look.label];
-}
+/// The consumer group is the only label a line carries.
+const labelOf = (edge: DrawnEdge): string | undefined =>
+    (edge.kind === 'reads' && edge.group ? `group: ${edge.group}` : undefined);
 
-/// Room kept for a label. A short rate gets some to spare, as it changes without a new layout.
-function labelSize(lines: string[]): { width: number; height: number } {
-    const characters = Math.max(9, ...lines.map((line) => line.length));
-    return { width: Math.min(LABEL_MAX_WIDTH, characters * 6.5 + 14), height: lines.length * 15 + 4 };
-}
+/// Room kept for a label.
+const labelSize = (text: string): { width: number; height: number } =>
+    ({ width: Math.min(LABEL_MAX_WIDTH, text.length * 6.5 + 14), height: 19 });
 
 let run = 0;
 let userChangedAt = 0;
@@ -103,23 +95,21 @@ async function arrange(): Promise<void> {
                 'elk.spacing.nodeNode': '24',
                 'elk.spacing.edgeEdge': '18',
                 'elk.spacing.edgeLabel': '4',
-                'elk.layered.spacing.nodeNodeBetweenLayers': '24',
+                'elk.layered.spacing.nodeNodeBetweenLayers': '48',
                 'elk.layered.spacing.edgeEdgeBetweenLayers': '14',
                 'elk.layered.spacing.edgeNodeBetweenLayers': '20',
             },
             children: [...ids].map((id) => ({ id, ...NODE })),
             edges: [
                 ...[...drawn.value.values()].filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => {
-                    const look = edgeLook(e, max.value);
+                    const label = labelOf(e);
                     return {
                         id: e.key,
                         sources: [e.from],
                         targets: [e.to],
-                        labels: [{
-                            text: look.label,
-                            ...labelSize(labelLines(e, look)),
-                            layoutOptions: { 'elk.edgeLabels.inline': 'true' },
-                        }],
+                        labels: label
+                            ? [{ text: label, ...labelSize(label), layoutOptions: { 'elk.edgeLabels.inline': 'true' } }]
+                            : [],
                     };
                 }),
                 ...connectors.value.map((c) => ({
@@ -228,10 +218,8 @@ const nodes = computed<Node[]>(() => props.graph.nodes.flatMap((n) => {
 type EdgeData = {
     points: Point[];
     label: Point;
-    look: EdgeLook | null;
+    text?: string;
     edge: DrawnEdge | null;
-    lines: string[];
-    stroke: number;
     line: Point[];
     arrow: string;
 };
@@ -247,21 +235,16 @@ const edges = computed<Edge<EdgeData>[]>(() => {
     return all.flatMap(({ id, source, target, edge }) => {
         const route = placed.edges.get(id);
         if (!route || !shown.has(source) || !shown.has(target)) return [];
-        const look = edge ? edgeLook(edge, max.value) : null;
-        const stroke = look?.width ?? 0;
-        const lines = edge && look ? labelLines(edge, look) : [];
-        const data = { ...route, look, edge, lines, stroke, ...withArrow(route.points, stroke) };
+        const data = { ...route, text: edge ? labelOf(edge) : undefined, edge, ...withArrow(route.points) };
         return [{ id, source, target, type: 'flow', data }];
     });
 });
 
-/// An arrowhead wider than its line, and the line cut back to the arrow's base so that it ends inside it.
-function withArrow(points: Point[], stroke: number): { line: Point[]; arrow: string } {
-    const length = stroke + 7;
-    const half = stroke / 2 + 4;
+/// The line is cut back to the arrow's base so that it ends inside the arrowhead.
+function withArrow(points: Point[]): { line: Point[]; arrow: string } {
     const tip = points.at(-1);
     const line = [...points];
-    let left = length;
+    let left = ARROW.length;
     while (tip && line.length > 1) {
         const end = line.pop()!;
         const before = line.at(-1)!;
@@ -272,7 +255,8 @@ function withArrow(points: Point[], stroke: number): { line: Point[]; arrow: str
             const base = { x: end.x - dx * left, y: end.y - dy * left };
             line.push(base);
             // The tip stays on the node; its direction is that of the segment the line now ends on.
-            const back = { x: tip.x - dx * length, y: tip.y - dy * length };
+            const back = { x: tip.x - dx * ARROW.length, y: tip.y - dy * ARROW.length };
+            const { half } = ARROW;
             return {
                 line,
                 arrow: `${tip.x},${tip.y} ${back.x - dy * half},${back.y + dx * half} ${back.x + dy * half},${back.y - dx * half}`,
@@ -290,16 +274,13 @@ const tip = ref<{ key: string; x: number; y: number } | null>(null);
 const tipEdge = computed(() => (tip.value ? drawn.value.get(tip.value.key) : undefined));
 const tipId = useId();
 
-function showTip(key: string, event: MouseEvent | FocusEvent): void {
+function showTip(key: string, at: { clientX: number; clientY: number }): void {
     const box = container.value?.getBoundingClientRect();
     if (!box) return;
-    const target = (event.currentTarget as Element).getBoundingClientRect();
-    const x = 'clientX' in event ? event.clientX : target.left;
-    const y = 'clientY' in event ? event.clientY : target.bottom;
-    tip.value = { key, x: Math.max(8, Math.min(x - box.left + 12, box.width - 290)), y: y - box.top + 12 };
+    tip.value = { key, x: Math.max(8, Math.min(at.clientX - box.left + 12, box.width - 290)), y: at.clientY - box.top + 12 };
 }
 
-/// Brings a focused node or label into view; the browser would otherwise scroll the canvas itself.
+/// Brings a focused node or line into view; the browser would otherwise scroll the canvas itself.
 function reveal(event: FocusEvent, at: Point): void {
     const box = container.value?.getBoundingClientRect();
     const target = (event.target as Element).getBoundingClientRect();
@@ -310,11 +291,14 @@ function reveal(event: FocusEvent, at: Point): void {
     }
 }
 
-function focusEdge(event: FocusEvent, key: string, at: Point): void {
-    reveal(event, at);
+/// A route's bounding box can be far from its line, so the view and the tooltip go to the point halfway along it.
+function focusEdge(event: FocusEvent, key: string): void {
+    const line = (event.currentTarget as SVGElement).querySelector<SVGPathElement>('.hit')!;
+    const middle = line.getPointAtLength(line.getTotalLength() / 2);
+    reveal(event, middle);
     void nextTick(() => {
-        const element = event.target as HTMLElement;
-        showTip(key, { currentTarget: element } as unknown as FocusEvent);
+        const screen = middle.matrixTransform(line.getScreenCTM()!);
+        showTip(key, { clientX: screen.x, clientY: screen.y });
     });
 }
 </script>
@@ -373,28 +357,27 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
                         v-else
                         class="edge"
                         :class="{ faded: faded?.has(id) }"
+                        tabindex="0"
+                        role="img"
+                        :aria-label="`Flow from ${nodeName(data.edge.from, names)} to ${nodeName(data.edge.to, names)}${consumerGroup(data.edge) ? `, ${consumerGroup(data.edge)}` : ''}${likely?.has(id) ? ', likely' : ''}`"
+                        :aria-describedby="tip?.key === id ? tipId : undefined"
+                        @mousedown.prevent
                         @mouseenter="showTip(id, $event)"
                         @mouseleave="tip = null"
+                        @focus="focusEdge($event, id)"
+                        @blur="tip = null"
                     >
-                        <path class="line" :class="{ likely: likely?.has(id) }" :d="path(data.line)" :stroke-width="data.stroke" />
+                        <path class="line" :class="{ likely: likely?.has(id) }" :d="path(data.line)" />
                         <polygon class="arrow" :points="data.arrow" />
                         <path class="hit" :d="path(data.points)" />
                     </g>
-                    <EdgeLabelRenderer v-if="data.edge">
-                        <button
-                            type="button"
-                            class="edge-label nodrag nopan"
+                    <EdgeLabelRenderer v-if="data.text">
+                        <span
+                            class="edge-label"
                             :class="{ faded: faded?.has(id) }"
                             :style="{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }"
-                            :aria-label="`Flow from ${nodeName(data.edge.from, names)} to ${nodeName(data.edge.to, names)} ${data.lines.join(' · ')}${likely?.has(id) ? ', likely' : ''}`"
-                            :aria-describedby="tip?.key === id ? tipId : undefined"
-                            @mouseenter="showTip(id, $event)"
-                            @mouseleave="tip = null"
-                            @focus="focusEdge($event, id, data.label)"
-                            @blur="tip = null"
-                        >
-                            <span v-for="(line, i) in data.lines" :key="i" class="label-line">{{ line }}</span>
-                        </button>
+                            aria-hidden="true"
+                        >{{ data.text }}</span>
                     </EdgeLabelRenderer>
                 </template>
             </VueFlow>
@@ -408,8 +391,7 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
             <div v-if="tip && tipEdge" :id="tipId" class="tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">
                 <strong>{{ nodeName(tipEdge.from, names) }} → {{ nodeName(tipEdge.to, names) }}</strong>
                 <div v-if="likely?.has(tipEdge.key)">likely, not certain</div>
-                <div>{{ formatRate(tipEdge.recordsPerSec, 'records') }} · {{ formatRate(tipEdge.bytesPerSec, 'bytes') }}</div>
-                <div v-if="tipEdge.group">group {{ tipEdge.group }}</div>
+                <div v-if="consumerGroup(tipEdge)">{{ consumerGroup(tipEdge) }}</div>
                 <div>first seen {{ formatSeen(tipEdge.firstSeen) }}</div>
                 <div>last seen {{ formatSeen(tipEdge.lastSeen) }}</div>
             </div>
@@ -465,33 +447,32 @@ function focusEdge(event: FocusEvent, key: string, at: Point): void {
 }
 
 .line, .connector { fill: none; stroke-linejoin: round; }
-.line { stroke: var(--muted); }
+.line { stroke: var(--muted); stroke-width: 1.25; }
+.edge:focus-visible { outline: none; }
+.edge:focus-visible .line { stroke: var(--color-accent); stroke-width: 3; }
+.edge:focus-visible .arrow { fill: var(--color-accent); }
 .line.likely { stroke-dasharray: 2 4; }
 .connector { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 7 5; }
 .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
 
 .edge-label {
     position: absolute;
-    pointer-events: all;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    max-width: 100px;
-    padding: 1px 6px;
-    font: inherit;
+    pointer-events: none;
+    max-width: 180px;
+    padding: 2px 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 11px;
     line-height: 15px;
     color: var(--color-text);
     background: var(--color-surface);
-    border: 1px solid var(--chrome-line);
-    border-radius: var(--radius-md);
-    cursor: default;
 }
-.label-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.edge-label:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .faded { opacity: 0.45; }
 
 .tools { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; z-index: 5; }
+/* The duotone background layer shows as a square inside the round button. Hidden by opacity, as the glyph is placed against it. */
+.tools .ph-plus::before, .tools .ph-minus::before { opacity: 0; }
 .tip {
     position: absolute;
     z-index: 10;
