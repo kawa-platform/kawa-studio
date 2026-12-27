@@ -36,9 +36,9 @@
     "@vitejs/plugin-vue": "^6.0.1",
     "@vue/test-utils": "^2.5.1",
     "jsdom": "^27.0.0",
-    "typescript": "~5.9.2",
+    "typescript": "~6.0.3",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.3.13"
+    "vue-tsc": "^3.4.5"
   }
 }
