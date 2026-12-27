@@ -6,6 +6,7 @@ import {
     type ApiErrorBody,
     type AuthClientView,
     type Client,
+    type ClusterView,
     type CreatePhysicalTopicResult,
     type GovernanceDryRunView,
     type GovernanceExemptionView,
@@ -118,6 +119,7 @@ export const fetchApi: KawaApi = {
     deleteClient: (username) =>
         adminRequest<void>(`/auth/clients/${encodeURIComponent(username)}`, {method: 'DELETE'}),
 
+    getCluster: () => adminRequest<ClusterView>('/cluster'),
     getClusters: () => request('/clusters'),
     // Virtual-topic config lives on the admin server alongside RBAC and auth users.
     upsertVirtualTopic: (name, body) =>

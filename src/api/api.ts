@@ -7,7 +7,7 @@ import type {
     GroupConfig, GroupConfigPatch, GroupView, PublishRequest, PublishResult, RoleConfig, RoleView,
     SchemaDetail, SchemaListing, Topic, TopicType, ClientConfigPatch, Clusters, UpdateAdminUserRequest,
     VirtualTopicConfig, VirtualTopicPatch, ModuleView, UpdateModuleRequest,
-    OAuthClientConfigView, OAuthClientRequest,
+    OAuthClientConfigView, OAuthClientRequest, ClusterView,
 } from './types';
 
 /// The whole backend surface the UI depends on. One implementation (fetchApi.ts), a fetch
@@ -37,6 +37,7 @@ export interface KawaApi {
     listAuthClients(): Promise<AuthClientView[]>;
 
 
+    getCluster(): Promise<ClusterView>;
     getClusters(): Promise<Clusters>;
     upsertVirtualTopic(name: string, request: VirtualTopicConfig): Promise<VirtualTopicConfig>;
     patchVirtualTopic(name: string, request: VirtualTopicPatch): Promise<VirtualTopicConfig>;

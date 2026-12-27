@@ -140,6 +140,31 @@ describe('admin session', () => {
     });
 });
 
+describe('cluster', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it('reads GET /cluster from the admin base and returns the body', async () => {
+        // given an admin base that differs from the gateway base
+        vi.stubEnv('VITE_API_BASE', 'http://gateway.test');
+        vi.stubEnv('VITE_ADMIN_API_BASE', 'http://admin.test');
+        vi.resetModules();
+        const { fetchApi: api } = await import('./fetchApi');
+        const cluster = { name: 'default', clusterId: null, connected: false };
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(cluster));
+
+        // when
+        const result = await api.getCluster();
+
+        // then
+        expect(result).toEqual(cluster);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0]?.[0]).toBe('http://admin.test/cluster');
+        expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method ?? 'GET').toBe('GET');
+    });
+});
+
 describe('auth clients', () => {
     const ADMIN = 'http://localhost:8080';
 
