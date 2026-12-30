@@ -20,7 +20,7 @@
     "@codemirror/view": "^6.44.5",
     "@kawa/design": "github:kawa-platform/kawa-design#v1.0.0",
     "@lezer/highlight": "^1.2.5",
-    "@marcbachmann/cel-js": "^8.0.0",
+    "@marcbachmann/cel-js": "^8.0.1",
     "@tanstack/vue-query": "^5.108.10",
     "@tanstack/vue-table": "^8.21.3",
     "@vue-flow/core": "^1.48.2",
