@@ -21,7 +21,7 @@
     "@kawa/design": "github:kawa-platform/kawa-design#v1.0.0",
     "@lezer/highlight": "^1.2.5",
     "@marcbachmann/cel-js": "^8.0.0",
-    "@tanstack/vue-query": "^5.108.5",
+    "@tanstack/vue-query": "^5.108.10",
     "@tanstack/vue-table": "^8.21.3",
     "@vue-flow/core": "^1.48.2",
     "elkjs": "^0.12.2",
